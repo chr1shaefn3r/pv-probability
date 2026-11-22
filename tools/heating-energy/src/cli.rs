@@ -25,16 +25,34 @@ pub struct Args {
     #[arg(
         long,
         value_name = "ENTITY_ID",
-        required_unless_present = "list_entities"
+        required_unless_present_any = ["list_entities", "suggest_rooms"]
     )]
     pub outside_entity: Option<String>,
 
     /// TOML file naming every floor, the rooms on it and each room's thermometers.
     ///
     /// See rooms.example.toml beside this tool's README. Without it the report covers the
-    /// outside alone.
+    /// outside alone. A file that does not exist yet is written first from the floors and
+    /// areas Home Assistant has - see --registry - and the run goes on with it.
     #[arg(long, value_name = "FILE")]
     pub rooms: Option<PathBuf>,
+
+    /// Print a rooms file made from the floors and areas Home Assistant has, and exit.
+    ///
+    /// Every area with a thermometer is a room on its floor, and what was left out is noted
+    /// where it was found, with why. Nothing is written; see --registry for where Home
+    /// Assistant's floors and areas are read from.
+    #[arg(long)]
+    pub suggest_rooms: bool,
+
+    /// Directory holding a copy of Home Assistant's registry - the core.*_registry files
+    /// from /config/.storage - which knows its floors and areas.
+    ///
+    /// Only read to write a rooms file: with --suggest-rooms, or a --rooms file that does
+    /// not exist yet. Defaults to the database's own directory, or a .storage directory in
+    /// it.
+    #[arg(long, value_name = "DIR")]
+    pub registry: Option<PathBuf>,
 
     /// The heating's energy as a running total in kWh, e.g. sensor.heating_oil_energy: a
     /// meter read on the last day of every month, and as often between as you like.
@@ -91,7 +109,8 @@ pub struct Config {
 }
 
 impl Args {
-    /// The outdoor thermometer. Only absent in listing mode, which clap enforces.
+    /// The outdoor thermometer. Only absent when listing or suggesting rooms, which clap
+    /// enforces.
     pub fn outside_entity(&self) -> &str {
         self.outside_entity.as_deref().unwrap_or_default()
     }
@@ -165,6 +184,7 @@ mod tests {
         assert_eq!(args.group, Grouping::Month);
         assert_eq!(args.min_day_coverage, 0.9);
         assert_eq!(args.rooms, None);
+        assert!(!args.suggest_rooms);
         assert_eq!(args.out, PathBuf::from("heating-energy.html"));
 
         let config = args.resolve().unwrap();
@@ -177,6 +197,9 @@ mod tests {
         let listing = parse(&["--db", "ha.db", "--list-entities", "temp"]).unwrap();
         assert_eq!(listing.recorder.list_entities.as_deref(), Some("temp"));
         assert_eq!(listing.outside_entity(), "");
+        let suggesting = parse(&["--db", "ha.db", "--suggest-rooms"]).unwrap();
+        assert!(suggesting.suggest_rooms);
+        assert_eq!(suggesting.registry, None);
     }
 
     #[test]

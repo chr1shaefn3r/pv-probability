@@ -355,6 +355,168 @@ fn a_broken_rooms_file_is_reported_before_anything_is_read() {
     assert!(stderr.contains("\"Attic\" has no rooms"), "{stderr}");
 }
 
+/// Every room with its floor and thermometers, to compare two houses by.
+fn layout(house: &House) -> Vec<(String, String, Vec<String>)> {
+    house
+        .rooms()
+        .map(|(floor, room)| (floor.name.clone(), room.name.clone(), room.sensors.clone()))
+        .collect()
+}
+
+#[test]
+fn a_rooms_file_not_there_yet_is_written_from_home_assistants_areas() {
+    let scratch = Scratch::new("written-rooms");
+    let db = scratch.path("ha.db");
+    demo_database(&db);
+    // Where Home Assistant keeps it in /config, beside its database.
+    testdb::write_demo_registry(&scratch.path(".storage")).unwrap();
+    let rooms = scratch.path("rooms.toml");
+    let out = scratch.path("report.html");
+    let run = || {
+        heating_energy(&[
+            "--db".as_ref(),
+            db.as_os_str(),
+            "--outside-entity".as_ref(),
+            OUTSIDE_ENTITY.as_ref(),
+            "--rooms".as_ref(),
+            rooms.as_os_str(),
+            "--tz".as_ref(),
+            "UTC".as_ref(),
+            "-o".as_ref(),
+            out.as_os_str(),
+        ])
+    };
+
+    let output = run();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(
+        lines[0],
+        format!(
+            "wrote {} from Home Assistant's floors and areas: 5 rooms on 2 floors, with 5 \
+             thermometers; 1 thermometer left out, the file says which and why",
+            rooms.display()
+        )
+    );
+    assert!(lines[1].starts_with("note: look "), "{stdout}");
+    assert!(
+        lines[2].starts_with(&format!("wrote {}", out.display())),
+        "and the run goes on with it: {stdout}"
+    );
+    assert!(stdout.contains("indoors: Ground floor"), "{stdout}");
+
+    let text = std::fs::read_to_string(&rooms).unwrap();
+    let written = House::parse(&text).unwrap();
+    assert_eq!(layout(&written), layout(&house()), "{text}");
+    assert!(
+        text.contains("left out sensor.outdoor_temperature (Garden thermometer Temperature) - the outside thermometer"),
+        "{text}"
+    );
+    assert!(std::fs::read_to_string(&out).unwrap().contains("Bathroom"));
+
+    // Once it is there, it is the user's: read, never written again.
+    std::fs::write(
+        &rooms,
+        text.replace("name = \"Bathroom\"", "name = \"Bad\""),
+    )
+    .unwrap();
+    let output = run();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(
+        !stdout.contains("Home Assistant's floors and areas"),
+        "{stdout}"
+    );
+    assert!(
+        std::fs::read_to_string(&rooms)
+            .unwrap()
+            .contains("name = \"Bad\"")
+    );
+    assert!(std::fs::read_to_string(&out).unwrap().contains("Bad"));
+}
+
+#[test]
+fn suggesting_rooms_prints_the_file_and_writes_nothing() {
+    let scratch = Scratch::new("suggested-rooms");
+    let db = scratch.path("ha.db");
+    demo_database(&db);
+    let registry = scratch.path("copied");
+    testdb::write_demo_registry(&registry).unwrap();
+
+    // No outside thermometer is needed to suggest rooms.
+    let output = heating_energy(&[
+        "--db".as_ref(),
+        db.as_os_str(),
+        "--suggest-rooms".as_ref(),
+        "--registry".as_ref(),
+        registry.as_os_str(),
+    ]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}{stderr}");
+    let suggested = House::parse(&stdout).expect("stdout is a rooms file");
+    assert_eq!(layout(&suggested), layout(&house()));
+    // Not named as the outside thermometer, it is told by what it read: two months of
+    // winter average below anything a room is kept at.
+    assert!(
+        stdout.contains(
+            "# Garden, on no floor: left out sensor.outdoor_temperature (Garden thermometer \
+             Temperature) - -0.5 °C on average, colder than a room is kept"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stderr.starts_with("suggested 5 rooms on 2 floors, with 5 thermometers"),
+        "{stderr}"
+    );
+    let mut files: Vec<String> = std::fs::read_dir(&scratch.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["copied", "ha.db"]);
+}
+
+#[test]
+fn without_home_assistants_registry_a_missing_rooms_file_says_how_to_get_it() {
+    let scratch = Scratch::new("no-registry");
+    let db = scratch.path("ha.db");
+    demo_database(&db);
+    let rooms = scratch.path("rooms.toml");
+
+    let output = heating_energy(&[
+        "--db".as_ref(),
+        db.as_os_str(),
+        "--outside-entity".as_ref(),
+        OUTSIDE_ENTITY.as_ref(),
+        "--rooms".as_ref(),
+        rooms.as_os_str(),
+        "-o".as_ref(),
+        scratch.path("report.html").as_os_str(),
+    ]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains(&format!(
+            "the rooms file {} does not exist, and Home Assistant's floors and areas to write \
+             it from were not found",
+            rooms.display()
+        )),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("scp 'homeassistant.local:/config/.storage/core.*_registry'"),
+        "{stderr}"
+    );
+    assert!(!rooms.exists());
+    assert!(!scratch.path("report.html").exists());
+}
+
 /// The thermostat on the bathroom radiator, as Home Assistant names it.
 const THERMOSTAT: &str = "sensor.bad_og_heizkorper_temperature";
 /// Its offset setting: another entity of the same device.

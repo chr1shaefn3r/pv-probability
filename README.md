@@ -27,8 +27,10 @@ Nothing is ever sent anywhere: the tools are local CLIs that read SQLite and wri
 # 1. Build every tool
 cargo build --release
 
-# 2. Take a copy of the recorder database (see "Getting the database" below)
+# 2. Take a copy of the recorder database (see "Getting the database" below) - and, for
+#    heating-energy to write its rooms file, the registry that knows the floors and areas
 scp homeassistant.local:/config/home-assistant_v2.db ha.db
+scp 'homeassistant.local:/config/.storage/core.*_registry' .
 
 # 3. Ask a question
 ./target/release/pv-probability --db ha.db --entity sensor.solar_power --tz Europe/Berlin
@@ -43,7 +45,8 @@ Each finishes by printing the command that opens its report, ready to paste.
 No Home Assistant to hand? Generate a synthetic one, either solid or full of holes. It
 carries a solar power sensor, an energy counter, a pair of grid meters, an outdoor
 thermometer and one in each room of a two-storey house, so every tool has something to
-read:
+read - and, in a `.storage` directory beside it, the floors and areas Home Assistant
+would know the house by:
 
 ```sh
 cargo run --release -p ha-testdb --example demo_database -- demo.db 730 dense
@@ -54,6 +57,8 @@ cargo run --release -p energy-storage-payback-period -- --db demo.db \
   --import-entity sensor.grid_import_power --export-entity sensor.grid_export_power
 cargo run --release -p heating-energy -- --db demo.db \
   --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml
+cargo run --release -p heating-energy -- --db demo.db \
+  --outside-entity sensor.outdoor_temperature --rooms rooms.toml   # written from the areas
 ```
 
 ## Finding the right entity

@@ -75,7 +75,9 @@ power sensors.
 
 The rooms are far too many pairs for the command line, so they live in a TOML file:
 every floor, the rooms on it, and each room's thermometers. `--rooms` is optional - without
-it the report covers the outside alone.
+it the report covers the outside alone. It rarely needs writing by hand: Home Assistant
+already knows the floors and areas, and [a rooms file not there yet is written from
+them](#writing-it-from-home-assistant).
 
 ```toml
 [[floor]]
@@ -135,6 +137,68 @@ unknown key, a floor without rooms, a room with both `sensor` and `sensors` or n
 sensor listed twice, an area of nothing or less, and a sensor that is not a thermometer
 all stop the run with the room's name in the message - as does a house whose
 `total_area` is less than the floor it heats.
+
+### Writing it from Home Assistant
+
+Home Assistant knows which floor every area is on and which area every thermometer is in.
+Give `--rooms` a file that does not exist yet, and the run writes it from there first,
+then goes on with it:
+
+```sh
+heating-energy --db ha.db --outside-entity sensor.outdoor_temperature --rooms rooms.toml
+```
+
+```
+wrote rooms.toml from Home Assistant's floors and areas: 5 rooms on 2 floors, with 5 thermometers; 1 thermometer left out, the file says which and why
+note: look rooms.toml over before relying on it; Home Assistant knows no floor areas, so give each room its own for the heat loss and the benchmark
+wrote heating-energy.html: 24 months from 730 days, 32 kB, 90.80ms
+```
+
+A file that is there is never written again: from then on it is yours. `--suggest-rooms`
+prints the same file and writes nothing, so it also shows what Home Assistant has now,
+beside the file you have; `--outside-entity` is optional with it.
+
+```sh
+heating-energy --db ha.db --suggest-rooms > rooms.toml
+```
+
+The floors and areas are not in the recorder database but in Home Assistant's registry, a
+few JSON files in `/config/.storage`. Copy them beside the database, the way they sit
+beside it in `/config`:
+
+```sh
+scp 'homeassistant.local:/config/.storage/core.*_registry' .
+```
+
+The tool looks for them beside `--db`, and in a `.storage` directory there; `--registry`
+names another directory. It reads four of them - the floor, area, device and entity
+registries - and only to write the rooms file. What goes in it:
+
+* **Every area with a thermometer is a room**, on its floor. Floors and areas keep the
+  order Home Assistant keeps them in, which is the order you put them in there. Areas on
+  no floor are gathered on a floor called "Other areas" at the end - "House", where Home
+  Assistant has no floors at all. An area without a thermometer is no room, and the file
+  names it.
+* **A room's thermometers** are the one chosen as the area's temperature sensor in Home
+  Assistant, where one is, and otherwise every thermometer in the area - its own and its
+  devices' - [counted by their mean](#the-rooms-file). A thermometer is a sensor the
+  recorder keeps hourly statistics for in °C, °F or K.
+* **What is not a room's air is left out**, and noted under the room or area it was found
+  in, with why: the `--outside-entity`; a sensor disabled or hidden in Home Assistant; a
+  diagnostic one, most often a device's own temperature as a smart plug reports it; and
+  one whose hours averaged below 8 °C or above 35 °C, or were below freezing more than 2%
+  of the time - a fridge, a boiler's flow, a balcony. A temperature sensor the recorder
+  keeps no statistics for is noted too: it needs `state_class: measurement`.
+* **Thermometers in no area** are listed at the end with what they read on average - one
+  of them may be the outside thermometer.
+* **Every thermometer carries a comment**: its name in Home Assistant, the dates it
+  covers and its average, to tell a radiator's thermostat from the room's thermometer.
+* **The floor areas are left to you.** Home Assistant has none, so every room has an
+  `# area =` to fill in, and the house a commented-out `[house]` table.
+
+The file is written with a `[[floor.rooms]]` table per room rather than the inline tables
+above, so that every room can carry its comments; to TOML both say the same, and the file
+is read back as a rooms file before it is written.
 
 ### Thermostats with an offset
 
@@ -379,7 +443,9 @@ readings it found. Its units may be kWh, Wh or MWh.
 | Option | Default | What it does |
 |---|---|---|
 | `--outside-entity <ID>` | required | The outdoor thermometer, e.g. `sensor.outdoor_temperature` |
-| `--rooms <FILE>` | none | The [rooms file](#the-rooms-file): floors, rooms, their thermometers and floor areas |
+| `--rooms <FILE>` | none | The [rooms file](#the-rooms-file): floors, rooms, their thermometers and floor areas; [written from Home Assistant](#writing-it-from-home-assistant) if it does not exist yet |
+| `--suggest-rooms` | off | Print a rooms file from Home Assistant's floors and areas and exit; needs no `--outside-entity` |
+| `--registry <DIR>` | beside `--db` | A copy of Home Assistant's `core.*_registry` files, read to write a rooms file |
 | `--energy-entity <ID>` | none | The [heating's energy as a running total](#heating-energy-and-efficiency) in kWh, read on the last day of every month |
 | `--heating-base <°C>` | `15` | Outside temperature above which a day needs no heating |
 | `--cooling-base <°C>` | `21` | Outside temperature above which a day needs cooling; not below the heating base |

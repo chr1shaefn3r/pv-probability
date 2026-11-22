@@ -3,9 +3,11 @@
 
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
+use std::path::Path;
 use std::time::Instant;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use chrono::Datelike;
 use chrono_tz::Tz;
 use clap::Parser;
@@ -21,6 +23,7 @@ use heating_energy::benchmark::{self, Benchmark, Year, format_per_square_metre};
 use heating_energy::cli::{Args, Config};
 use heating_energy::daily::{DayMean, daily_means, room_days};
 use heating_energy::degree::{Analysis, analyse};
+use heating_energy::discover::{self, Suggestion};
 use heating_energy::energy::{
     self, LeftOut, Reading, format_energy, format_monthly, format_slope, month_list, season_label,
 };
@@ -29,6 +32,7 @@ use heating_energy::heatloss::{
     hourly_means, house_hours, month_hours, room_hours,
 };
 use heating_energy::offset::{self, Check, Correction, Finding, format_offset, local_stamp};
+use heating_energy::registry::Registry;
 use heating_energy::report::{
     self as report, EnergySection, ReportOptions, format_celsius, format_degree_days, page,
 };
@@ -63,9 +67,29 @@ fn run() -> Result<()> {
     if args.recorder.print_listing(&conn, tz)? {
         return Ok(());
     }
+    if args.suggest_rooms {
+        let suggestion = suggest_rooms(&args, &conn, tz)?;
+        print!("{}", suggestion.render(today(tz)));
+        ensure!(
+            suggestion.room_count() > 0,
+            "none of Home Assistant's areas has a thermometer to read; the comments above say \
+             what was found"
+        );
+        eprintln!("suggested {}", suggestion.summary());
+        eprintln!(
+            "note: save it as the --rooms file, or give --rooms a file that does not exist yet \
+             and it is written there"
+        );
+        return Ok(());
+    }
     // Read the house before the database, so a typo in the file is reported in a moment
-    // rather than after every thermometer has been loaded.
-    let house = args.rooms.as_deref().map(House::read).transpose()?;
+    // rather than after every thermometer has been loaded. One that is not there yet is
+    // written from Home Assistant's floors and areas.
+    let house = match args.rooms.as_deref() {
+        Some(path) if !path.exists() => Some(write_rooms(&args, &conn, tz, path)?),
+        Some(path) => Some(House::read(path)?),
+        None => None,
+    };
 
     // Every thermometer is read on a connection of its own, the outside one among the
     // rooms', and its daily means are worked out as soon as it is in, while the others
@@ -339,6 +363,61 @@ fn run() -> Result<()> {
     // The last line is the one worth copying.
     println!("\n{}", open_command(&args.out));
     Ok(())
+}
+
+/// The house as Home Assistant has it: its floors and areas from its registry, with the
+/// thermometers the recorder keeps in them.
+fn suggest_rooms(args: &Args, conn: &rusqlite::Connection, tz: Tz) -> Result<Suggestion> {
+    let registry = Registry::find(args.registry.as_deref(), &args.recorder.db)?;
+    let thermometers = discover::thermometers(conn, tz)?;
+    Ok(discover::suggest(
+        &registry,
+        &thermometers,
+        args.outside_entity.as_deref(),
+    ))
+}
+
+/// Write the rooms file `path`, which does not exist yet, from Home Assistant's floors and
+/// areas, and say so.
+fn write_rooms(args: &Args, conn: &rusqlite::Connection, tz: Tz, path: &Path) -> Result<House> {
+    let missing = || {
+        format!(
+            "the rooms file {} does not exist, and Home Assistant's floors and areas to write \
+             it from were not found",
+            path.display()
+        )
+    };
+    let suggestion = suggest_rooms(args, conn, tz).with_context(missing)?;
+    ensure!(
+        suggestion.room_count() > 0,
+        "the rooms file {} does not exist, and none of Home Assistant's areas has a thermometer \
+         to write it from; --suggest-rooms shows what was found in them",
+        path.display()
+    );
+    let (text, house) = suggestion.house(today(tz))?;
+    // Never over a file that appeared in the meantime.
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .with_context(|| format!("failed to write the rooms file {}", path.display()))?;
+    println!(
+        "wrote {} from Home Assistant's floors and areas: {}",
+        path.display(),
+        suggestion.summary()
+    );
+    println!(
+        "note: look {} over before relying on it; Home Assistant knows no floor areas, so give \
+         each room its own for the heat loss and the benchmark",
+        path.display()
+    );
+    Ok(house)
+}
+
+/// Today's date where the house is, for the file written.
+fn today(tz: Tz) -> chrono::NaiveDate {
+    chrono::Utc::now().with_timezone(&tz).date_naive()
 }
 
 /// Read every thermometer on a connection of its own, in parallel, with its daily means,

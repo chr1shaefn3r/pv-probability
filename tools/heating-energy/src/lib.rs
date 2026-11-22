@@ -10,7 +10,8 @@
 //! 4. [`report`] writes it all out as a self-contained HTML page, in the shell every
 //!    report shares.
 //!
-//! [`rooms`] reads the house - its floors, rooms and thermometers - from a TOML file.
+//! [`rooms`] reads the house - its floors, rooms and thermometers - from a TOML file, and
+//! [`discover`] writes one from the floors and areas in Home Assistant's [`registry`].
 //! Where a room's thermometer is a thermostat with an offset setting beside it,
 //! [`offset`] takes that offset back out of its readings.
 
@@ -18,8 +19,10 @@ pub mod benchmark;
 pub mod cli;
 pub mod daily;
 pub mod degree;
+pub mod discover;
 pub mod energy;
 pub mod heatloss;
 pub mod offset;
+pub mod registry;
 pub mod report;
 pub mod rooms;

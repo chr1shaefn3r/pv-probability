@@ -767,6 +767,142 @@ pub fn synthetic_temperature_database(
     conn
 }
 
+/// The floor the synthetic house's hallway is on: an area with no thermometer in it.
+pub const HALLWAY: (&str, &str) = ("Ground floor", "Hallway");
+
+/// The area the outdoor thermometer is in, which Home Assistant puts on no floor.
+pub const GARDEN: &str = "Garden";
+
+/// Home Assistant's registry of the synthetic house - its floors, the areas on them, and
+/// which area every device and entity is in - as the files under `/config/.storage` hold
+/// it, each with the name it has there.
+///
+/// Every room in [`ROOMS`] is an area on its floor, in that order, and its thermometer the
+/// temperature entity of a device in it, the way an integration sets one up: the entity
+/// takes its area from the device. The living room's thermometer carries its area itself
+/// as well, and is the area's chosen temperature sensor. The [`HALLWAY`] is an area with
+/// no thermometer, and the outdoor thermometer's device hangs in the [`GARDEN`], an area
+/// on no floor. The recorder database knows none of it.
+pub fn demo_registry() -> [(&'static str, String); 4] {
+    let slug = |name: &str| name.to_ascii_lowercase().replace(' ', "_");
+    let floors = ["Ground floor", "First floor"]
+        .iter()
+        .enumerate()
+        .map(|(level, name)| {
+            format!(
+                r#"{{"aliases":[],"floor_id":"{}","icon":null,"level":{level},"name":"{name}","created_at":"2024-04-03T18:00:00+00:00","modified_at":"2024-04-03T18:00:00+00:00"}}"#,
+                slug(name)
+            )
+        })
+        .collect::<Vec<_>>();
+    let area = |floor: Option<&str>, name: &str, temperature: Option<&str>| {
+        let quoted = |value: Option<&str>| value.map_or("null".to_string(), |v| format!("\"{v}\""));
+        format!(
+            r#"{{"aliases":[],"floor_id":{},"humidity_entity_id":null,"icon":null,"id":"{}","labels":[],"name":"{name}","picture":null,"temperature_entity_id":{},"created_at":"2024-04-03T18:00:00+00:00","modified_at":"2024-04-03T18:00:00+00:00"}}"#,
+            quoted(floor.map(slug).as_deref()),
+            slug(name),
+            quoted(temperature)
+        )
+    };
+    let mut areas = Vec::new();
+    for (index, (floor, room, sensor, _)) in ROOMS.iter().enumerate() {
+        areas.push(area(Some(floor), room, (index == 0).then_some(*sensor)));
+        if (*floor, *room) == ("Ground floor", "Office") {
+            areas.push(area(Some(HALLWAY.0), HALLWAY.1, None));
+        }
+    }
+    areas.push(area(None, GARDEN, None));
+
+    let thermometers: Vec<(&str, &str, bool)> = ROOMS
+        .iter()
+        .enumerate()
+        .map(|(index, (_, room, sensor, _))| (*room, *sensor, index == 0))
+        .chain([(GARDEN, OUTSIDE_ENTITY, false)])
+        .collect();
+    let devices = thermometers
+        .iter()
+        .map(|(room, sensor, _)| {
+            format!(
+                r#"{{"area_id":"{}","config_entry_id":"demo","connections":[],"disabled_by":null,"entry_type":null,"id":"device_{}","identifiers":[["demo","{sensor}"]],"labels":[],"manufacturer":"Demo","model":"Thermometer","name_by_user":null,"name":"{room} thermometer","via_device_id":null}}"#,
+                slug(room),
+                slug(room)
+            )
+        })
+        .collect::<Vec<_>>();
+    let entities = thermometers
+        .iter()
+        .map(|(room, sensor, own_area)| {
+            format!(
+                r#"{{"area_id":{},"categories":{{}},"config_entry_id":"demo","device_class":null,"device_id":"device_{}","disabled_by":null,"entity_category":null,"entity_id":"{sensor}","hidden_by":null,"has_entity_name":true,"id":"entity_{}","name":null,"options":{{}},"original_device_class":"temperature","original_name":"Temperature","platform":"demo","unique_id":"{sensor}","unit_of_measurement":"°C"}}"#,
+                if *own_area {
+                    format!("\"{}\"", slug(room))
+                } else {
+                    "null".to_string()
+                },
+                slug(room),
+                slug(room)
+            )
+        })
+        .collect::<Vec<_>>();
+
+    let store = |key: &str, major: u32, minor: u32, data: String| {
+        format!(r#"{{"version":{major},"minor_version":{minor},"key":"{key}","data":{data}}}"#)
+    };
+    [
+        (
+            "core.floor_registry",
+            store(
+                "core.floor_registry",
+                1,
+                3,
+                format!(r#"{{"floors":[{}]}}"#, floors.join(",")),
+            ),
+        ),
+        (
+            "core.area_registry",
+            store(
+                "core.area_registry",
+                1,
+                9,
+                format!(r#"{{"areas":[{}]}}"#, areas.join(",")),
+            ),
+        ),
+        (
+            "core.device_registry",
+            store(
+                "core.device_registry",
+                1,
+                10,
+                format!(
+                    r#"{{"devices":[{}],"deleted_devices":[]}}"#,
+                    devices.join(",")
+                ),
+            ),
+        ),
+        (
+            "core.entity_registry",
+            store(
+                "core.entity_registry",
+                1,
+                18,
+                format!(
+                    r#"{{"entities":[{}],"deleted_entities":[]}}"#,
+                    entities.join(",")
+                ),
+            ),
+        ),
+    ]
+}
+
+/// Write [`demo_registry`] into `dir`, as Home Assistant keeps it in `/config/.storage`.
+pub fn write_demo_registry(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for (name, contents) in demo_registry() {
+        std::fs::write(dir.join(name), contents)?;
+    }
+    Ok(())
+}
+
 /// A modern-schema database holding `days` days of synthetic hourly statistics.
 pub fn synthetic_year_database(start: &str, days: i64, seed: u64) -> Connection {
     synthetic_history_database(start, days, seed, &Outages::none())

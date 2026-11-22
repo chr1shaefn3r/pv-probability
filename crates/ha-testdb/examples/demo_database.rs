@@ -60,16 +60,27 @@ fn main() -> Result<()> {
     // The thermometers the heating tool reads: one outside, one per room.
     testdb::insert_synthetic_temperatures(&conn, start, days, 0xC0FFEE, &outages);
 
+    // Home Assistant's floors and areas, which the heating tool writes a rooms file from:
+    // in a .storage directory beside the database, as Home Assistant keeps them in /config.
+    let storage = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."))
+        .join(".storage");
+    testdb::write_demo_registry(&storage)
+        .with_context(|| format!("failed to write the registry to {}", storage.display()))?;
+
     println!(
         "wrote {} with {} of {days} days of hourly statistics for {ENTITY}, \
          {} and {} (and a cumulative sensor.solar_energy counter beside them), \
-         and for {} and {} room thermometers",
+         and for {} and {} room thermometers; and Home Assistant's floors and areas in {}",
         path.display(),
         outages.covered_days(days),
         testdb::IMPORT_ENTITY,
         testdb::EXPORT_ENTITY,
         testdb::OUTSIDE_ENTITY,
-        testdb::ROOMS.len()
+        testdb::ROOMS.len(),
+        storage.display()
     );
     Ok(())
 }
