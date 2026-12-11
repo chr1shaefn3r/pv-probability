@@ -297,6 +297,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ha-rooms"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "chrono-tz",
+ "ha-recorder",
+ "ha-testdb",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "ha-testdb"
 version = "0.1.0"
 dependencies = [
@@ -342,6 +357,7 @@ dependencies = [
  "clap",
  "ha-recorder",
  "ha-report",
+ "ha-rooms",
  "ha-testdb",
  "rayon",
  "rusqlite",
@@ -354,6 +370,24 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "hydronic-balancing"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "ha-recorder",
+ "ha-report",
+ "ha-rooms",
+ "ha-testdb",
+ "rayon",
+ "rusqlite",
+ "serde",
+ "toml",
+]
 
 [[package]]
 name = "iana-time-zone"

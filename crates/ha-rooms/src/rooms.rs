@@ -327,17 +327,6 @@ mod tests {
     }
 
     #[test]
-    fn the_example_file_matches_the_demo_database() {
-        let house = House::parse(include_str!("../rooms.example.toml")).unwrap();
-        let sensors: Vec<&str> = house.sensors().map(|(_, _, sensor)| sensor).collect();
-        let demo: Vec<&str> = ha_testdb::ROOMS
-            .iter()
-            .map(|(_, _, sensor, _)| *sensor)
-            .collect();
-        assert_eq!(sensors, demo);
-    }
-
-    #[test]
     fn a_room_may_give_its_floor_area() {
         let house = House::parse(
             r#"

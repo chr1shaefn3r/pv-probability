@@ -12,14 +12,15 @@
 //!
 //! [`rooms`] reads the house - its floors, rooms and thermometers - from a TOML file.
 //! Where a room's thermometer is a thermostat with an offset setting beside it,
-//! [`offset`] takes that offset back out of its readings.
+//! [`offset`] takes that offset back out of its readings. All three live in the shared
+//! `ha-rooms` crate, which `hydronic-balancing` reads the same rooms file with, and are
+//! re-exported here under their old names.
 
 pub mod benchmark;
 pub mod cli;
-pub mod daily;
 pub mod degree;
 pub mod energy;
 pub mod heatloss;
-pub mod offset;
 pub mod report;
-pub mod rooms;
+
+pub use ha_rooms::{daily, offset, rooms};

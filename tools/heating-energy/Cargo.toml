@@ -17,6 +17,7 @@ chrono-tz.workspace = true
 clap.workspace = true
 ha-recorder.workspace = true
 ha-report.workspace = true
+ha-rooms.workspace = true
 rayon.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

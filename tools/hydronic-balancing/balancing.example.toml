@@ -1,0 +1,74 @@
+# The record of a hydronic balancing, one run after the other: the file hydronic-balancing
+# reads beside the rooms file. This one matches the demo database:
+#
+#   cargo run --release -p ha-testdb --example demo_database -- demo.db 790 dense
+#   cargo run --release -p hydronic-balancing -- --db demo.db \
+#     --outside-entity sensor.outdoor_temperature \
+#     --rooms tools/heating-energy/rooms.example.toml \
+#     --runs tools/hydronic-balancing/balancing.example.toml
+#
+# A run is the days the conditions held: every valve open, the interior doors shut, no
+# night setback, the heating curve left alone. Write a run down when you set it up, and
+# leave out its last_day while it is still going; the report reads it up to the last day on
+# record and says when the rooms have settled. Then write down the last day, make the
+# change the report suggests, and start the next run.
+#
+# Every room in the rooms file needs a target: the temperature it should settle at.
+# [targets] holds for every run; a run's own targets override them for that run. A room is
+# named alone, or within its floor if two floors have a room of that name:
+#
+#   "First floor" = { Bathroom = 22 }
+#
+# and default stands for every room not named.
+#
+# heizkurve is the heating curve on the Vitotronic for the whole run: Neigung (0.2 to 3.5),
+# Niveau (-13 to +40 K) and, if it is not the 20 °C it comes set to, raumsoll - the normal
+# room temperature.
+#
+# comment is for what was changed before the run, valve by valve, and anything else worth
+# knowing later. It is shown in the report as written, line breaks included.
+
+[targets]
+default = 20
+"Living room" = 21
+Office = 20.5
+Bedroom = 18.5
+Bathroom = 22
+
+[[run]]
+first_day = 2025-01-06
+last_day = 2025-01-10
+heizkurve = { neigung = 1.4, niveau = 0 }
+comment = """
+Everything as found: the curve as the installer left it, every thermostat head off and every
+valve insert at 6, fully open."""
+
+[[run]]
+first_day = 2025-01-13
+last_day = 2025-01-17
+heizkurve = { neigung = 1.4, niveau = -4 }
+comment = """
+Niveau 0 to -4, as run 1 suggested.
+Inserts: bedroom 6 to 4, living room 6 to 5, kitchen 6 to 5."""
+
+[[run]]
+first_day = 2025-01-20
+last_day = 2025-01-24
+heizkurve = { neigung = 1.4, niveau = -4 }
+comment = """
+Inserts: bedroom 4 to 3, living room 5 to 4, as run 2 suggested."""
+
+[[run]]
+first_day = 2025-02-10
+last_day = 2025-02-14
+heizkurve = { neigung = 1.4, niveau = -4 }
+comment = """
+Nothing changed: the same settings as run 3, on mild days, for the slope of the curve."""
+
+[[run]]
+first_day = 2025-02-27
+heizkurve = { neigung = 1.0, niveau = 5 }
+targets = { Bedroom = 17 }
+comment = """
+The curve the runs together asked for: Neigung 1.4 to 1.0, Niveau -4 to +5.
+We sleep cooler from now on: bedroom target 18.5 to 17, its insert 3 to 2."""

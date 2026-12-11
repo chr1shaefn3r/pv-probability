@@ -1,0 +1,22 @@
+[package]
+name = "ha-rooms"
+description = "The house every heating tool reads: the rooms file, each room's thermometers as daily means, and thermostat offsets taken back out"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+ha-recorder.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+ha-testdb.workspace = true

@@ -1,0 +1,519 @@
+//! The runs file: the balancing's record, one run after the other.
+//!
+//! Every run is a stretch of days on which the conditions held - every valve open, the
+//! doors shut, no night setback - with the heating curve the boiler ran on, every room's
+//! target and what was changed before it:
+//!
+//! ```toml
+//! [targets]
+//! default = 20
+//! "Living room" = 21
+//! Bathroom = 22
+//!
+//! [[run]]
+//! first_day = 2025-01-06
+//! last_day = 2025-01-10
+//! heizkurve = { neigung = 1.4, niveau = 0 }
+//! comment = "Every thermostat head off, every valve insert fully open, as found."
+//!
+//! [[run]]
+//! first_day = 2025-01-13
+//! last_day = 2025-01-17
+//! heizkurve = { neigung = 1.4, niveau = -2 }
+//! targets = { Bedroom = 18 }
+//! comment = "Niveau 0 to -2. Bedroom insert 6 to 3."
+//! ```
+//!
+//! `[targets]` holds for every run, and a run's own `targets` for that run alone. A room
+//! is named alone, or within its floor where two floors have one of the same name -
+//! `"First floor" = { Bathroom = 22 }` - and `default` stands for every room not named.
+//! The most specific entry wins; of two equally specific, the run's own.
+//!
+//! The last run may leave out its `last_day`: it is still going, and is read up to the
+//! last day on record.
+
+use std::path::Path;
+
+use anyhow::{Context, Result, bail, ensure};
+use chrono::NaiveDate;
+use serde::Deserialize;
+use toml::Value;
+
+use ha_rooms::rooms::House;
+
+use crate::curve::{self, DEFAULT_RAUMSOLL, Heizkurve};
+
+/// The targets a room may have, in °C.
+pub const TARGETS: std::ops::RangeInclusive<f64> = 10.0..=30.0;
+
+/// Every run, in the order they were made.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Runs {
+    pub runs: Vec<Run>,
+}
+
+/// One run of the balancing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Run {
+    /// Its place in the file, from 1.
+    pub number: usize,
+    pub first_day: NaiveDate,
+    /// The last day the conditions held, or `None` for a run still going.
+    pub last_day: Option<NaiveDate>,
+    pub heizkurve: Heizkurve,
+    /// Whether the file gave the Raumsoll, rather than leaving the factory setting.
+    pub raumsoll_given: bool,
+    /// Every room's target in °C, in the rooms file's order.
+    pub targets: Vec<f64>,
+    /// What was changed before the run, and anything else worth keeping, as written.
+    pub comment: String,
+}
+
+impl Run {
+    pub fn label(&self) -> String {
+        format!("Run {}", self.number)
+    }
+}
+
+/// The file as written, before it is checked.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    targets: Option<toml::Table>,
+    #[serde(default)]
+    run: Vec<RunEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunEntry {
+    first_day: Option<Value>,
+    last_day: Option<Value>,
+    heizkurve: Option<HeizkurveEntry>,
+    targets: Option<toml::Table>,
+    #[serde(default)]
+    comment: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeizkurveEntry {
+    neigung: Option<f64>,
+    niveau: Option<f64>,
+    raumsoll: Option<f64>,
+}
+
+/// One targets table, checked against the house.
+#[derive(Debug, Default)]
+struct Targets {
+    default: Option<f64>,
+    /// By room name, for every room of that name.
+    rooms: Vec<(String, f64)>,
+    /// By floor and room name.
+    floors: Vec<(String, String, f64)>,
+}
+
+impl Targets {
+    fn room(&self, name: &str) -> Option<f64> {
+        self.rooms
+            .iter()
+            .find(|(room, _)| room == name)
+            .map(|(_, target)| *target)
+    }
+
+    fn on_floor(&self, floor: &str, name: &str) -> Option<f64> {
+        self.floors
+            .iter()
+            .find(|(on, room, _)| on == floor && room == name)
+            .map(|(_, _, target)| *target)
+    }
+}
+
+impl Runs {
+    /// Read and check a runs file against the house it balances.
+    pub fn read(path: &Path, house: &House) -> Result<Runs> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("failed to read the runs file {}", path.display()))?;
+        Runs::parse(&text, house).with_context(|| format!("in the runs file {}", path.display()))
+    }
+
+    /// Parse and check the contents of a runs file.
+    pub fn parse(text: &str, house: &House) -> Result<Runs> {
+        let file: File = toml::from_str(text).context("not a valid runs file")?;
+        ensure!(
+            !file.run.is_empty(),
+            "it names no runs; start one with [[run]] and give it its first_day, last_day and \
+             heizkurve = {{ neigung = ..., niveau = ... }}"
+        );
+        let shared = match &file.targets {
+            Some(table) => targets(table, house, "[targets]")?,
+            None => Targets::default(),
+        };
+
+        let mut runs: Vec<Run> = Vec::with_capacity(file.run.len());
+        let count = file.run.len();
+        for (index, entry) in file.run.into_iter().enumerate() {
+            let number = index + 1;
+            let label = format!("run {number}");
+            let first_day = match &entry.first_day {
+                Some(value) => date(value, &format!("{label}'s first_day"))?,
+                None => bail!("{label} has no first_day; give the day its conditions were set up"),
+            };
+            let last_day = entry
+                .last_day
+                .as_ref()
+                .map(|value| date(value, &format!("{label}'s last_day")))
+                .transpose()?;
+            if let Some(last_day) = last_day {
+                ensure!(
+                    last_day >= first_day,
+                    "{label} ends on {last_day}, before it starts on {first_day}"
+                );
+            } else {
+                ensure!(
+                    number == count,
+                    "{label} has no last_day, so it would still be going; only the last run \
+                     may leave it out"
+                );
+            }
+            if let Some(previous) = runs.last() {
+                let previous_end = previous.last_day.expect("only the last run is open");
+                ensure!(
+                    first_day > previous_end,
+                    "{label} starts on {first_day}, before run {} ended on {previous_end}; list \
+                     the runs in the order they were made, each after the last",
+                    previous.number
+                );
+            }
+
+            let Some(heizkurve) = entry.heizkurve else {
+                bail!(
+                    "{label} has no heizkurve; give the curve the boiler ran on as heizkurve = \
+                     {{ neigung = ..., niveau = ... }}"
+                );
+            };
+            let (Some(neigung), Some(niveau)) = (heizkurve.neigung, heizkurve.niveau) else {
+                bail!("{label}'s heizkurve needs both its neigung and its niveau");
+            };
+            let raumsoll = heizkurve.raumsoll.unwrap_or(DEFAULT_RAUMSOLL);
+            for (key, value, range, unit) in [
+                ("neigung", neigung, curve::NEIGUNG, ""),
+                ("niveau", niveau, curve::NIVEAU, " K"),
+                ("raumsoll", raumsoll, curve::RAUMSOLL, " °C"),
+            ] {
+                ensure!(
+                    value.is_finite() && range.contains(&value),
+                    "{label}'s heizkurve has a {key} of {value}; a Vitotronic's runs from {}{unit} \
+                     to {}{unit}",
+                    range.start(),
+                    range.end()
+                );
+            }
+
+            let own = match &entry.targets {
+                Some(table) => targets(table, house, &format!("{label}'s targets"))?,
+                None => Targets::default(),
+            };
+            let mut room_targets = Vec::with_capacity(house.room_count());
+            for (floor, room) in house.rooms() {
+                let target = own
+                    .on_floor(&floor.name, &room.name)
+                    .or_else(|| shared.on_floor(&floor.name, &room.name))
+                    .or_else(|| own.room(&room.name))
+                    .or_else(|| shared.room(&room.name))
+                    .or(own.default)
+                    .or(shared.default);
+                let Some(target) = target else {
+                    bail!(
+                        "{label} has no target for {} / {}; give [targets] a default, or the \
+                         room one of its own",
+                        floor.name,
+                        room.name
+                    );
+                };
+                room_targets.push(target);
+            }
+
+            runs.push(Run {
+                number,
+                first_day,
+                last_day,
+                heizkurve: Heizkurve {
+                    neigung,
+                    niveau,
+                    raumsoll,
+                },
+                raumsoll_given: heizkurve.raumsoll.is_some(),
+                targets: room_targets,
+                comment: entry.comment.trim().to_string(),
+            });
+        }
+        Ok(Runs { runs })
+    }
+}
+
+/// A date as the file gives it: a TOML date, `2025-01-06`, or the same in quotes.
+fn date(value: &Value, what: &str) -> Result<NaiveDate> {
+    let date = match value {
+        Value::Datetime(datetime) if datetime.time.is_none() && datetime.offset.is_none() => {
+            datetime.date.and_then(|date| {
+                NaiveDate::from_ymd_opt(
+                    i32::from(date.year),
+                    u32::from(date.month),
+                    u32::from(date.day),
+                )
+            })
+        }
+        Value::String(text) => NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok(),
+        _ => None,
+    };
+    date.with_context(|| format!("{what} must be a day like 2025-01-06, not {value}"))
+}
+
+/// Check one targets table against the house.
+fn targets(table: &toml::Table, house: &House, whose: &str) -> Result<Targets> {
+    let mut targets = Targets::default();
+    let room_names = || {
+        let mut names: Vec<&str> = house.rooms().map(|(_, room)| room.name.as_str()).collect();
+        names.dedup();
+        names.join(", ")
+    };
+    for (key, value) in table {
+        if let Value::Table(rooms) = value {
+            let Some(floor) = house.floors.iter().find(|floor| &floor.name == key) else {
+                bail!(
+                    "{whose} has a table {key:?}, but the rooms file has no floor of that name; \
+                     its floors are {}",
+                    house
+                        .floors
+                        .iter()
+                        .map(|floor| floor.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            };
+            for (name, value) in rooms {
+                ensure!(
+                    floor.rooms.iter().any(|room| &room.name == name),
+                    "{whose} names {key:?} / {name:?}, but {key:?} has no room of that name; its \
+                     rooms are {}",
+                    floor
+                        .rooms
+                        .iter()
+                        .map(|room| room.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                let target = temperature(value, &format!("{whose}: {key} / {name}"))?;
+                targets.floors.push((key.clone(), name.clone(), target));
+            }
+            continue;
+        }
+        let target = temperature(value, &format!("{whose}: {key}"))?;
+        if key == "default" {
+            targets.default = Some(target);
+        } else {
+            ensure!(
+                house.rooms().any(|(_, room)| &room.name == key),
+                "{whose} names {key:?}, but the rooms file has no room of that name; its rooms are \
+                 {}",
+                room_names()
+            );
+            targets.rooms.push((key.clone(), target));
+        }
+    }
+    Ok(targets)
+}
+
+/// A target temperature, in °C.
+fn temperature(value: &Value, what: &str) -> Result<f64> {
+    let celsius = match value {
+        Value::Integer(whole) => *whole as f64,
+        Value::Float(celsius) => *celsius,
+        other => bail!("{what} is {other}; give the room's target in °C"),
+    };
+    ensure!(
+        celsius.is_finite() && TARGETS.contains(&celsius),
+        "{what} is {celsius} °C; a room's target lies between {} and {} °C",
+        TARGETS.start(),
+        TARGETS.end()
+    );
+    Ok(celsius)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn house() -> House {
+        House::parse(
+            r#"
+            [[floor]]
+            name = "Ground floor"
+            rooms = [
+              { name = "Living room", sensor = "sensor.living" },
+              { name = "Bathroom", sensor = "sensor.bath_down" },
+            ]
+            [[floor]]
+            name = "First floor"
+            rooms = [
+              { name = "Bedroom", sensor = "sensor.bedroom" },
+              { name = "Bathroom", sensor = "sensor.bath_up" },
+            ]
+            "#,
+        )
+        .unwrap()
+    }
+
+    const RUN: &str = "[[run]]\nfirst_day = 2025-01-06\nlast_day = 2025-01-10\n\
+                       heizkurve = { neigung = 1.4, niveau = 0 }\n";
+
+    fn parse(text: &str) -> Result<Runs> {
+        Runs::parse(text, &house())
+    }
+
+    fn error(text: &str) -> String {
+        format!("{:#}", parse(text).unwrap_err())
+    }
+
+    #[test]
+    fn a_run_has_its_days_its_curve_and_its_comment() {
+        let runs = parse(&format!(
+            "[targets]\ndefault = 20\n{RUN}comment = \"\"\"\nAll open.\nAs found.\n\"\"\"\n\
+             [[run]]\nfirst_day = \"2025-01-13\"\nheizkurve = {{ neigung = 1.2, niveau = -2, \
+             raumsoll = 21 }}\n"
+        ))
+        .unwrap();
+        assert_eq!(runs.runs.len(), 2);
+        let first = &runs.runs[0];
+        assert_eq!(first.number, 1);
+        assert_eq!(first.label(), "Run 1");
+        assert_eq!(
+            first.first_day,
+            NaiveDate::from_ymd_opt(2025, 1, 6).unwrap()
+        );
+        assert_eq!(first.last_day, NaiveDate::from_ymd_opt(2025, 1, 10));
+        assert_eq!(
+            first.heizkurve,
+            Heizkurve {
+                neigung: 1.4,
+                niveau: 0.0,
+                raumsoll: 20.0
+            }
+        );
+        assert!(!first.raumsoll_given, "the factory setting stands in");
+        assert_eq!(first.comment, "All open.\nAs found.");
+        let second = &runs.runs[1];
+        assert_eq!(second.last_day, None, "still going");
+        assert_eq!(second.heizkurve.raumsoll, 21.0);
+        assert!(second.raumsoll_given);
+    }
+
+    #[test]
+    fn the_most_specific_target_wins_and_a_runs_own_beats_the_files() {
+        let runs = parse(&format!(
+            "[targets]\ndefault = 20\nBathroom = 22\n\"First floor\" = {{ Bathroom = 23 }}\n\
+             {RUN}\n[[run]]\nfirst_day = 2025-01-13\nlast_day = 2025-01-14\n\
+             heizkurve = {{ neigung = 1.4, niveau = 0 }}\n\
+             targets = {{ default = 19, Bathroom = 24, Bedroom = 18 }}\n"
+        ))
+        .unwrap();
+        // Living room, Bathroom downstairs, Bedroom, Bathroom upstairs.
+        assert_eq!(runs.runs[0].targets, [20.0, 22.0, 20.0, 23.0]);
+        // The run's default and its rooms beat the file's; the bathroom upstairs, named
+        // with its floor in the file, is more specific than either.
+        assert_eq!(runs.runs[1].targets, [19.0, 24.0, 18.0, 23.0]);
+    }
+
+    #[test]
+    fn every_room_needs_a_target() {
+        let message = error(&format!("[targets]\nBathroom = 22\n{RUN}"));
+        assert!(
+            message.contains("run 1 has no target for Ground floor / Living room"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn mistakes_are_named() {
+        let cases = [
+            ("", "names no runs"),
+            (
+                "[targets]\ndefault = 20\nKitchen = 20\n[[run]]",
+                "no room of that name",
+            ),
+            (
+                "[targets]\nAttic = { Den = 18 }\n[[run]]\n",
+                "no floor of that name",
+            ),
+            (
+                "[targets]\n\"First floor\" = { Kitchen = 18 }\n[[run]]\n",
+                "has no room of that name",
+            ),
+            ("[targets]\ndefault = 45\n[[run]]\n", "between 10 and 30"),
+            (
+                "[targets]\ndefault = \"warm\"\n[[run]]\n",
+                "give the room's target in °C",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[run]]\nlast_day = 2025-01-10\n",
+                "run 1 has no first_day",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06\n",
+                "run 1 has no heizkurve",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06\nheizkurve = { neigung = 1.4 }\n",
+                "needs both its neigung and its niveau",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06\nheizkurve = { neigung = 14, niveau = 0 }\n",
+                "a neigung of 14; a Vitotronic's runs from 0.2 to 3.5",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06\nheizkurve = { neigung = 1.4, niveau = 0, slope = 2 }\n",
+                "unknown field",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06T08:00:00\nheizkurve = { neigung = 1.4, niveau = 0 }\n",
+                "must be a day like 2025-01-06",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06\nlast_day = 2025-01-02\nheizkurve = { neigung = 1.4, niveau = 0 }\n",
+                "ends on 2025-01-02, before it starts",
+            ),
+        ];
+        for (text, expected) in cases {
+            let message = error(text);
+            assert!(
+                message.contains(expected),
+                "{expected:?} not in {message:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn runs_come_one_after_the_other_and_only_the_last_may_be_open() {
+        let open_first = error(
+            "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06\n\
+             heizkurve = { neigung = 1.4, niveau = 0 }\n\
+             [[run]]\nfirst_day = 2025-01-13\nheizkurve = { neigung = 1.4, niveau = 0 }\n",
+        );
+        assert!(open_first.contains("only the last run"), "{open_first}");
+        let overlapping = error(&format!(
+            "[targets]\ndefault = 20\n{RUN}[[run]]\nfirst_day = 2025-01-10\n\
+             heizkurve = {{ neigung = 1.4, niveau = 0 }}\n"
+        ));
+        assert!(
+            overlapping.contains("run 2 starts on 2025-01-10, before run 1 ended on 2025-01-10"),
+            "{overlapping}"
+        );
+    }
+
+    #[test]
+    fn a_missing_file_says_which() {
+        let error = Runs::read(Path::new("/nonexistent/balancing.toml"), &house()).unwrap_err();
+        assert!(format!("{error:#}").contains("/nonexistent/balancing.toml"));
+    }
+}

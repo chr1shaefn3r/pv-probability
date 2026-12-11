@@ -1,0 +1,27 @@
+[package]
+name = "hydronic-balancing"
+description = "Double-check a hydronic balancing done by hand from a Home Assistant recorder database: how warm every room settled against its target with every valve open, run after run, what to throttle and where the heating curve should go"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["heating", "hydronic-balancing", "home-assistant", "temperature", "viessmann"]
+categories = ["command-line-utilities"]
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+clap.workspace = true
+ha-recorder.workspace = true
+ha-report.workspace = true
+ha-rooms.workspace = true
+rayon.workspace = true
+serde.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+ha-testdb.workspace = true
+rusqlite.workspace = true

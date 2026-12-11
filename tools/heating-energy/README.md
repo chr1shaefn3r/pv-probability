@@ -127,7 +127,8 @@ heated_area = 140   # optional: the rooms' areas added up otherwise
 total_area = 190    # all the floor, heated or not
 ```
 
-[`rooms.example.toml`](rooms.example.toml) is a complete one, matching the demo database.
+[`rooms.example.toml`](rooms.example.toml) is a complete one, matching the demo database,
+and [`hydronic-balancing`](../hydronic-balancing/README.md) reads the same file.
 Floors and rooms appear in the report in the file's order. Room names only have to be
 unique on their floor - a bathroom upstairs and one downstairs are fine - but a
 thermometer belongs to one room. Mistakes are named rather than guessed around: an

@@ -10,6 +10,7 @@ answer one question about your home's energy as a self-contained HTML report:
 | **[`pv-probability`](tools/pv-probability/README.md)** | How much solar power can I count on, hour by hour and month by month? |
 | **[`energy-storage-payback-period`](tools/energy-storage-payback-period/README.md)** | How long would a home battery take to pay for itself? |
 | **[`heating-energy`](tools/heating-energy/README.md)** | How much heating did the weather ask for, how warm was every room kept, what does a degree day cost the house - and was a change the building or the behaviour? |
+| **[`hydronic-balancing`](tools/hydronic-balancing/README.md)** | With every valve open, how far apart did the rooms settle - which valves to throttle, and where should the heating curve go? |
 
 ![Monthly likelihood heatmaps from pv-probability](tools/pv-probability/docs/example-light.png)
 
@@ -36,6 +37,8 @@ scp homeassistant.local:/config/home-assistant_v2.db ha.db
   --import-entity sensor.grid_import_power --export-entity sensor.grid_export_power
 ./target/release/heating-energy --db ha.db --tz Europe/Berlin \
   --outside-entity sensor.outdoor_temperature --rooms rooms.toml
+./target/release/hydronic-balancing --db ha.db --tz Europe/Berlin \
+  --outside-entity sensor.outdoor_temperature --rooms rooms.toml --runs balancing.toml
 ```
 
 Each finishes by printing the command that opens its report, ready to paste.
@@ -43,7 +46,8 @@ Each finishes by printing the command that opens its report, ready to paste.
 No Home Assistant to hand? Generate a synthetic one, either solid or full of holes. It
 carries a solar power sensor, an energy counter, a pair of grid meters, an outdoor
 thermometer and one in each room of a two-storey house, so every tool has something to
-read:
+read. Its days start on 1 January 2023; 790 of them take in the house's hydronic
+balancing of January and February 2025:
 
 ```sh
 cargo run --release -p ha-testdb --example demo_database -- demo.db 730 dense
@@ -54,12 +58,16 @@ cargo run --release -p energy-storage-payback-period -- --db demo.db \
   --import-entity sensor.grid_import_power --export-entity sensor.grid_export_power
 cargo run --release -p heating-energy -- --db demo.db \
   --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml
+cargo run --release -p ha-testdb --example demo_database -- demo.db 790 dense
+cargo run --release -p hydronic-balancing -- --db demo.db \
+  --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml \
+  --runs tools/hydronic-balancing/balancing.example.toml
 ```
 
 ## Finding the right entity
 
-The tools read **measurements**: a power sensor for the solar and battery tools, a
-thermometer for the heating one. Home Assistant usually exposes **two** sensors per
+The tools read **measurements**: a power sensor for the solar and battery tools,
+thermometers for the heating ones. Home Assistant usually exposes **two** sensors per
 metered device, and only one of them is any use here:
 
 | Sensor | Unit | `state_class` | What it holds | Readable |
@@ -214,15 +222,20 @@ crates/
                  the entity catalogue, outage coverage, DST-safe time, shared options
   ha-report/     the page every report shares: HTML shell, light and dark palettes,
                  colour scales, number formatting
+  ha-rooms/      the house the heating tools share: the rooms file, every room's daily
+                 means, and a thermostat's offset taken back out of its readings
   ha-testdb/     synthetic recorder databases for the tests (dev-only), and the demo
 tools/
   pv-probability/                   the heatmap tool
   energy-storage-payback-period/    the battery payback tool
   heating-energy/                   the degree day tool
+  hydronic-balancing/               the balancing tool
 ```
 
 Dependencies only point one way: each tool depends on `ha-report` and `ha-recorder`,
-`ha-report` on `ha-recorder`, and `ha-testdb` on nothing in the workspace. A tool's own
+the heating tools on `ha-rooms` as well, `ha-report` and `ha-rooms` on `ha-recorder`,
+and `ha-testdb` on nothing in the workspace. No tool depends on another: what two of
+them share moves into a crate under `crates/`, as the rooms file did. A tool's own
 code therefore never makes another tool recompile; on four cores, touching one file in a
 tool rebuilds just that tool, in about 13 s for a release build (down from 25 s when both
 tools were one crate) and about 1.3 s for a debug one. A change to a shared crate still
@@ -243,7 +256,8 @@ workspace and never forces the shared dependencies to rebuild.
    `load_options` which `ha_recorder::Quantity` each sensor measures - power or
    temperature - and the readers convert its unit and suggest the right sensors.
 3. Wrap the report in `ha_report::layout::document`, passing the colour scales it draws
-   with to `theme_stylesheet`, and end it with `coverage_section`.
+   with to `theme_stylesheet`, and end it with `coverage_section` - or
+   `span_coverage_section` for a report about a few chosen weeks rather than the year.
 4. Test it end to end against a database from `ha-testdb`, adding whatever sensors it
    needs there, and give it a `README.md` linked from the table at the top of this one.
 

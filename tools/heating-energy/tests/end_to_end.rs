@@ -38,6 +38,14 @@ fn house() -> House {
     House::parse(include_str!("../rooms.example.toml")).expect("the example parses")
 }
 
+#[test]
+fn the_example_rooms_file_matches_the_demo_database() {
+    let house = house();
+    let sensors: Vec<&str> = house.sensors().map(|(_, _, sensor)| sensor).collect();
+    let demo: Vec<&str> = ROOMS.iter().map(|(_, _, sensor, _)| *sensor).collect();
+    assert_eq!(sensors, demo);
+}
+
 fn run(conn: &Connection, grouping: Grouping) -> Analysis {
     let outside = load(conn, &options(OUTSIDE_ENTITY)).expect("outside loads");
     let house = house();

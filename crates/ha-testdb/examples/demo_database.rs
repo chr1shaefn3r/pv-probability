@@ -11,6 +11,17 @@
 //! cargo run --release --bin heating-energy -- --db demo.db \
 //!     --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml
 //! ```
+//!
+//! The days start on 1 January 2023. Two years of them, 730, are what the READMEs' figures
+//! are drawn from; 790 add the hydronic balancing of January and February 2025:
+//!
+//! ```text
+//! cargo run --release --example demo_database -- demo.db 790 dense
+//! cargo run --release --bin hydronic-balancing -- --db demo.db \
+//!     --outside-entity sensor.outdoor_temperature \
+//!     --rooms tools/heating-energy/rooms.example.toml \
+//!     --runs tools/hydronic-balancing/balancing.example.toml
+//! ```
 
 use std::path::PathBuf;
 

@@ -11,11 +11,12 @@ use chrono_tz::Tz;
 use clap::Parser;
 use rayon::prelude::*;
 
+use ha_recorder::Sample;
 use ha_recorder::coverage::Coverage;
 use ha_recorder::model::Grouping;
 use ha_recorder::source::{self, LoadedSamples, SourceKind, states, statistics};
-use ha_recorder::{Quantity, Sample};
 use ha_report::{format_duration, open_command};
+use ha_rooms::read::{read_room_thermometer, read_thermometer};
 
 use heating_energy::benchmark::{self, Benchmark, Year, format_per_square_metre};
 use heating_energy::cli::{Args, Config};
@@ -28,7 +29,7 @@ use heating_energy::heatloss::{
     self, Floorspace, HeatLoss, HourMean, format_coefficient, format_share, format_warmer,
     hourly_means, house_hours, month_hours, room_hours,
 };
-use heating_energy::offset::{self, Check, Correction, Finding, format_offset, local_stamp};
+use heating_energy::offset::{Finding, finding_lines};
 use heating_energy::report::{
     self as report, EnergySection, ReportOptions, format_celsius, format_degree_days, page,
 };
@@ -354,17 +355,24 @@ fn read_thermometers(
         .par_iter()
         .map(|(entity, room)| {
             let (loaded, finding) = match room {
-                Some((floor, room)) => read_room(args, config, entity).with_context(|| {
-                    if room.sensors.len() == 1 {
-                        format!("reading the thermometer of {} / {}", floor.name, room.name)
-                    } else {
-                        format!(
-                            "reading the thermometer {entity} of {} / {}",
-                            floor.name, room.name
-                        )
-                    }
-                })?,
-                None => (read(args, config, entity)?, None),
+                Some((floor, room)) => {
+                    read_room_thermometer(&args.recorder, &config.recorder, entity).with_context(
+                        || {
+                            if room.sensors.len() == 1 {
+                                format!("reading the thermometer of {} / {}", floor.name, room.name)
+                            } else {
+                                format!(
+                                    "reading the thermometer {entity} of {} / {}",
+                                    floor.name, room.name
+                                )
+                            }
+                        },
+                    )?
+                }
+                None => (
+                    read_thermometer(&args.recorder, &config.recorder, entity)?,
+                    None,
+                ),
             };
             let days = daily_means(&loaded.samples, tz);
             let hours = if with_hours {
@@ -432,46 +440,6 @@ struct Thermometer {
     days: Vec<DayMean>,
     hours: Vec<HourMean>,
     finding: Option<Finding>,
-}
-
-/// Load one thermometer on its own read-only connection, explaining an empty result.
-fn read(args: &Args, config: &Config, entity: &str) -> Result<LoadedSamples> {
-    let conn = source::open_database(&args.recorder.db)?;
-    load_thermometer(&conn, args, config, entity)
-}
-
-/// Load a room's thermometer, and take its thermostat's offset back out if it has one.
-fn read_room(
-    args: &Args,
-    config: &Config,
-    sensor: &str,
-) -> Result<(LoadedSamples, Option<Finding>)> {
-    let conn = source::open_database(&args.recorder.db)?;
-    let mut loaded = load_thermometer(&conn, args, config, sensor)?;
-    let finding = offset::resolve(&conn, sensor, &mut loaded)?;
-    Ok((loaded, finding))
-}
-
-fn load_thermometer(
-    conn: &rusqlite::Connection,
-    args: &Args,
-    config: &Config,
-    entity: &str,
-) -> Result<LoadedSamples> {
-    // Temperatures below zero are the whole point in winter: never clamp them.
-    let options =
-        args.recorder
-            .load_options(entity, Quantity::Temperature, &config.recorder, false);
-    let loaded = source::load(conn, &options)?;
-    if loaded.samples.is_empty() {
-        return Err(source::explain_no_samples(
-            conn,
-            &options,
-            &loaded,
-            config.recorder.tz,
-        ));
-    }
-    Ok(loaded)
 }
 
 /// What the run found, in the order it matters.
@@ -824,90 +792,6 @@ fn benchmark_lines(benchmark: &Benchmark) -> Vec<String> {
 fn format_area(square_metres: f64) -> String {
     let text = format!("{square_metres:.1}");
     text.strip_suffix(".0").unwrap_or(&text).to_string()
-}
-
-/// What became of every room's thermostat offset, as lines for the terminal: what was
-/// taken out and by how much, and what the readings say about which way.
-fn finding_lines(findings: &[(String, Finding)], tz: Tz) -> Vec<String> {
-    let mut lines = Vec::new();
-    for (label, finding) in findings {
-        match finding {
-            Finding::Corrected(correction) => {
-                lines.push(format!(
-                    "offset: {label}: readings {} to take out its thermostat's offset {} ({})",
-                    correction.effect(),
-                    correction.entity,
-                    correction.values()
-                ));
-                if let Some(since) = correction.since(tz) {
-                    lines.push(format!("  the offset is {since}"));
-                }
-                lines.push(check_line(label, correction, tz));
-            }
-            Finding::Ambiguous(entities) => lines.push(format!(
-                "note: {label}: {} all look like its thermostat's offset, so none is taken out",
-                entities.join(", ")
-            )),
-            Finding::Unrecorded(entity) => lines.push(format!(
-                "note: {label}: its thermostat's offset {entity} has no value on record - Home \
-                 Assistant keeps settings only in its raw states, ten days by default - so its \
-                 readings are used as reported"
-            )),
-        }
-    }
-    lines
-}
-
-/// What the raw readings say about which way a room's offset is applied, and so how it
-/// was taken out.
-fn check_line(label: &str, correction: &Correction, tz: Tz) -> String {
-    let unit = &correction.unit;
-    let change = |(at, from, to): (i64, f64, f64)| {
-        format!(
-            "went from {} to {} at {}",
-            format_offset(from, unit),
-            format_offset(to, unit),
-            local_stamp(at, tz)
-        )
-    };
-    let times = |count: usize| {
-        if count == 1 {
-            "once".to_string()
-        } else {
-            format!("{count} times")
-        }
-    };
-    match &correction.check {
-        Check::Added { changes } => format!(
-            "  checked: the reading moved with the offset when it changed ({}), so the \
-             thermostat adds it to what it measures",
-            times(*changes)
-        ),
-        Check::Subtracted {
-            changes,
-            first: (at, moved),
-        } => format!(
-            "  checked: when the offset {}, the reading moved by {} - the other way ({}), so \
-             this thermostat subtracts it from what it measures, and it is taken out that way",
-            change(*at),
-            format_offset(*moved, unit),
-            times(*changes)
-        ),
-        Check::Untested => "  not checked: the offset has not changed while raw readings were \
-             kept, so it is taken to be added to what the thermostat measures, as Zigbee and \
-             Matter thermostats do"
-            .to_string(),
-        Check::Unmoved { first: (at, _) } => format!(
-            "warning: {label}: the reading did not move when its offset {}, as though it were \
-             recorded without it; it is taken out all the same",
-            change(*at)
-        ),
-        Check::Mixed { added, subtracted } => format!(
-            "warning: {label}: the reading moved with the offset at {added} of its changes and \
-             against it at {subtracted}; it is taken to be added, as Zigbee and Matter \
-             thermostats do"
-        ),
-    }
 }
 
 /// `a`, `a and b`, `a, b and c`.

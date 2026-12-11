@@ -27,6 +27,7 @@ toml = "1"
 
 ha-recorder = { path = "crates/ha-recorder" }
 ha-report = { path = "crates/ha-report" }
+ha-rooms = { path = "crates/ha-rooms" }
 ha-testdb = { path = "crates/ha-testdb" }
 
 [profile.release]

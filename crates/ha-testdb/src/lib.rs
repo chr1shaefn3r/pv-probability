@@ -689,11 +689,164 @@ pub fn synthetic_room_celsius(setpoint: f64, outside: f64, rng: &mut Lcg) -> f64
     setpoint + drift + 0.4 * (rng.next_unit() - 0.5)
 }
 
+/// One run of the synthetic house's hydronic balancing: the days every valve was open and
+/// the doors shut, the heating curve the boiler ran on, and how far each valve was opened.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BalancingRun {
+    /// The first day of the run, from 08:00 UTC: the morning the conditions were set up.
+    pub first_day: &'static str,
+    /// The last whole day of the run, or `None` for one still going at the end of the data.
+    pub last_day: Option<&'static str>,
+    /// The heating curve's slope and level on the boiler, Viessmann's Neigung and Niveau.
+    pub neigung: f64,
+    pub niveau: f64,
+    /// The outside's daily mean over the run, in °C: the weather held steady for it.
+    pub outside: f64,
+    /// How much of its radiator each room's valve lets through, in [`ROOMS`] order:
+    /// 1 fully open, 0.5 throttled to half the heat.
+    pub valves: [f64; ROOMS.len()],
+}
+
+/// The balancing the synthetic house went through in January and February 2025, the
+/// winter after the two years the demo database has by default: generate it with 790
+/// days from 2023 to include it. Every run follows the advice the one before it got.
+pub const BALANCING: [BalancingRun; 5] = [
+    BalancingRun {
+        first_day: "2025-01-06",
+        last_day: Some("2025-01-10"),
+        neigung: 1.4,
+        niveau: 0.0,
+        outside: -0.5,
+        valves: [1.0; ROOMS.len()],
+    },
+    BalancingRun {
+        first_day: "2025-01-13",
+        last_day: Some("2025-01-17"),
+        neigung: 1.4,
+        niveau: -4.0,
+        outside: 0.0,
+        valves: [0.95, 0.93, 1.0, 0.89, 1.0],
+    },
+    BalancingRun {
+        first_day: "2025-01-20",
+        last_day: Some("2025-01-24"),
+        neigung: 1.4,
+        niveau: -4.0,
+        outside: -0.5,
+        valves: [0.89, 0.93, 1.0, 0.83, 1.0],
+    },
+    BalancingRun {
+        first_day: "2025-02-10",
+        last_day: Some("2025-02-14"),
+        neigung: 1.4,
+        niveau: -4.0,
+        outside: 7.0,
+        valves: [0.89, 0.93, 1.0, 0.83, 1.0],
+    },
+    BalancingRun {
+        first_day: "2025-02-27",
+        last_day: None,
+        neigung: 1.0,
+        niveau: 5.0,
+        outside: 3.0,
+        valves: [0.89, 0.93, 1.0, 0.62, 1.0],
+    },
+];
+
+/// How the synthetic house's radiators suit its rooms, in [`ROOMS`] order: how far above
+/// its setpoint each room settles with its valve fully open on a heating curve of Neigung
+/// 1.2 and Niveau 0 at 0 °C outside, and the heat the household and the sun give it for
+/// free, as the kelvin it keeps the room above the outside on its own. The bedroom's
+/// radiator is far too big for it, the bathroom's a little small.
+const RADIATORS: [(f64, f64); ROOMS.len()] =
+    [(1.0, 0.8), (0.6, 0.9), (-0.1, 0.8), (1.8, 0.7), (-0.3, 0.8)];
+
+/// A radiator's output grows with the water's excess over the room to this power.
+const RADIATOR_EXPONENT: f64 = 1.3;
+/// The radiators' mean water temperature below the boiler's supply, in kelvin.
+const WATER_BELOW_SUPPLY: f64 = 1.0;
+/// How long a room takes to close all but a third of the way to where it settles, in
+/// hours: a masonry house.
+const ROOM_TIME_CONSTANT: f64 = 20.0;
+
+/// The supply temperature a Viessmann Vitotronic's heating curve asks for, in °C, from
+/// its slope (Neigung), its level (Niveau), the normal room temperature set on it
+/// (Raumsoll) and the outside temperature.
+pub fn vitotronic_supply(neigung: f64, niveau: f64, raumsoll: f64, outside: f64) -> f64 {
+    let dar = outside - raumsoll;
+    raumsoll + niveau - neigung * dar * (1.4347 + 0.021 * dar + 247.9e-6 * dar * dar)
+}
+
+/// The temperature a room settles at: where its radiator, `ratio` times the water's excess
+/// over the room to the radiator exponent, gives off what the room loses to the outside
+/// beyond what `gains` cover.
+fn settled_room(ratio: f64, gains: f64, water: f64, outside: f64) -> f64 {
+    let floor = outside + gains;
+    if water <= floor {
+        return floor;
+    }
+    let (mut low, mut high) = (floor, water);
+    for _ in 0..60 {
+        let room = (low + high) / 2.0;
+        let given = ratio * (water - room).powf(RADIATOR_EXPONENT);
+        if given > room - floor {
+            low = room;
+        } else {
+            high = room;
+        }
+    }
+    (low + high) / 2.0
+}
+
+/// Each room's radiator against its losses, from [`RADIATORS`].
+fn radiator_ratios() -> [f64; ROOMS.len()] {
+    let water = vitotronic_supply(1.2, 0.0, 20.0, 0.0) - WATER_BELOW_SUPPLY;
+    std::array::from_fn(|index| {
+        let (above, gains) = RADIATORS[index];
+        let room = ROOMS[index].3 + above;
+        (room - gains) / (water - room).powf(RADIATOR_EXPONENT)
+    })
+}
+
+/// Where every room settles during `run`, with the outside at `outside`.
+pub fn balancing_rooms(run: &BalancingRun, outside: f64) -> [f64; ROOMS.len()] {
+    let water = vitotronic_supply(run.neigung, run.niveau, 20.0, outside) - WATER_BELOW_SUPPLY;
+    let ratios = radiator_ratios();
+    std::array::from_fn(|index| {
+        settled_room(
+            ratios[index] * run.valves[index],
+            RADIATORS[index].1,
+            water,
+            outside,
+        )
+    })
+}
+
+/// Every run as `[from, to)` in UTC timestamps, one still going lasting until `end_ts`.
+fn balancing_windows(end_ts: i64) -> Vec<(i64, i64, BalancingRun)> {
+    BALANCING
+        .iter()
+        .map(|run| {
+            let from = ts(&format!("{} 08:00:00", run.first_day));
+            let to = run
+                .last_day
+                .map_or(end_ts, |last| ts(&format!("{last} 00:00:00")) + 86_400);
+            (from, to, *run)
+        })
+        .collect()
+}
+
 /// Write the outdoor thermometer and every room in [`ROOMS`] as hourly means in °C, and
 /// return the outdoor thermometer's `metadata_id`.
 ///
 /// The weather is a slow random walk around the season, so mild and cold spells last a
 /// few days rather than flipping every midnight.
+///
+/// Days that fall in the [`BALANCING`] runs of January and February 2025 are the house
+/// with every valve open: the weather holds steady at the run's outside temperature, and
+/// each room moves from where it was towards where its radiator and the heating curve
+/// settle it, a third of the way left every [`ROOM_TIME_CONSTANT`] hours. Nothing before
+/// 2025 changes for them.
 pub fn insert_synthetic_temperatures(
     conn: &Connection,
     start_ts: i64,
@@ -713,9 +866,23 @@ pub fn insert_synthetic_temperatures(
     let mut weather_rng = Lcg::new(seed);
     let mut room_rng = Lcg::new(seed ^ 0x9E37_79B9_7F4A_7C15);
     let mut weather = 0.0;
+    let windows = balancing_windows(start_ts + days * 86_400);
+    // Where each room is, for a run to move it on from.
+    let mut rooms: Vec<f64> = room_ids.iter().map(|(_, setpoint)| *setpoint).collect();
+    let keep = (-1.0 / ROOM_TIME_CONSTANT).exp();
     conn.execute_batch("BEGIN").expect("begin transaction");
     for day in 0..days {
         weather = 0.75 * weather + 5.0 * (weather_rng.next_unit() - 0.5);
+        let midday = start_ts + day * 86_400 + 12 * 3_600;
+        // A run's days keep to its outside temperature, give or take half a degree.
+        if let Some((_, _, run)) = windows
+            .iter()
+            .find(|(from, to, _)| midday + 12 * 3_600 > *from && midday - 12 * 3_600 < *to)
+        {
+            // At 09:00 the day's own swing is nil, so this is the season alone.
+            let season = synthetic_outside_celsius(midday - 3 * 3_600, 0.0);
+            weather = run.outside - season + 0.1 * weather;
+        }
         if !outages.covers(day) {
             continue;
         }
@@ -737,8 +904,23 @@ pub fn insert_synthetic_temperatures(
                 start,
                 Some(outside),
             );
-            for (metadata_id, setpoint) in &room_ids {
-                let room = synthetic_room_celsius(*setpoint, outside, &mut room_rng);
+            let run = windows
+                .iter()
+                .find(|(from, to, _)| (*from..*to).contains(&start))
+                .map(|(_, _, run)| run);
+            let settled = run.map(|run| balancing_rooms(run, outside));
+            for (index, (metadata_id, setpoint)) in room_ids.iter().enumerate() {
+                let room = match settled {
+                    Some(settled) => {
+                        rooms[index] = settled[index] + (rooms[index] - settled[index]) * keep;
+                        rooms[index] + 0.4 * (room_rng.next_unit() - 0.5)
+                    }
+                    None => {
+                        let room = synthetic_room_celsius(*setpoint, outside, &mut room_rng);
+                        rooms[index] = room;
+                        room
+                    }
+                };
                 insert_statistics_row(
                     conn,
                     Flavour::Modern,
@@ -937,6 +1119,80 @@ mod tests {
             plan.covered_days(days) < days - 20,
             "not enough was removed"
         );
+    }
+
+    #[test]
+    fn the_balancing_season_leaves_the_years_before_it_alone() {
+        // Two months up to the turn of 2025, and the same months with the season after.
+        let rows_before = |days| {
+            let conn =
+                synthetic_temperature_database("2024-11-01 00:00:00", days, 7, &Outages::none());
+            conn.query_row(
+                "SELECT COUNT(*), SUM(mean) FROM statistics WHERE start_ts < ?1",
+                [ts("2025-01-01 00:00:00")],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(rows_before(61), rows_before(120));
+    }
+
+    #[test]
+    fn a_balancing_run_settles_the_rooms_where_their_radiators_put_them() {
+        // Every valve open on Neigung 1.2, Niveau 0 at 0 °C: each room as RADIATORS says.
+        let open = BalancingRun {
+            first_day: "2025-01-06",
+            last_day: None,
+            neigung: 1.2,
+            niveau: 0.0,
+            outside: 0.0,
+            valves: [1.0; ROOMS.len()],
+        };
+        let rooms = balancing_rooms(&open, 0.0);
+        for (index, room) in rooms.iter().enumerate() {
+            assert!(
+                (room - ROOMS[index].3 - RADIATORS[index].0).abs() < 1e-6,
+                "{index}"
+            );
+        }
+        // A lower curve cools every room, a throttled valve only its own.
+        let lower = balancing_rooms(
+            &BalancingRun {
+                niveau: -3.0,
+                ..open
+            },
+            0.0,
+        );
+        assert!(lower.iter().zip(&rooms).all(|(lower, room)| lower < room));
+        let mut valves = [1.0; ROOMS.len()];
+        valves[3] = 0.7;
+        let throttled = balancing_rooms(&BalancingRun { valves, ..open }, 0.0);
+        assert!(throttled[3] < rooms[3] - 0.5);
+        assert_eq!(throttled[0], rooms[0]);
+
+        // In the database, the last day of the first run is close to where it settles.
+        let conn =
+            synthetic_temperature_database("2024-12-01 00:00:00", 90, 0xC0FFEE, &Outages::none());
+        let day_mean = |entity: &str| -> f64 {
+            conn.query_row(
+                "SELECT AVG(mean) FROM statistics s JOIN statistics_meta m ON m.id = s.metadata_id \
+                 WHERE m.statistic_id = ?1 AND s.start_ts >= ?2 AND s.start_ts < ?3",
+                rusqlite::params![entity, ts("2025-01-10 00:00:00"), ts("2025-01-11 00:00:00")],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let outside = day_mean(OUTSIDE_ENTITY);
+        assert!((outside - BALANCING[0].outside).abs() < 1.5, "{outside}");
+        let settled = balancing_rooms(&BALANCING[0], outside);
+        for (index, (_, _, sensor, _)) in ROOMS.iter().enumerate() {
+            let mean = day_mean(sensor);
+            assert!(
+                (mean - settled[index]).abs() < 0.5,
+                "{sensor}: {mean} {}",
+                settled[index]
+            );
+        }
     }
 
     #[test]

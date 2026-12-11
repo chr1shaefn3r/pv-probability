@@ -442,6 +442,91 @@ pub fn local_date(ts: i64, tz: Tz) -> String {
     day_to_date(local_day(ts, tz)).map_or_else(|| "?".to_string(), |date| date.to_string())
 }
 
+/// What became of every room's thermostat offset, as lines for the terminal: what was
+/// taken out and by how much, and what the readings say about which way. `label` names
+/// the room each finding belongs to.
+pub fn finding_lines(findings: &[(String, Finding)], tz: Tz) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (label, finding) in findings {
+        match finding {
+            Finding::Corrected(correction) => {
+                lines.push(format!(
+                    "offset: {label}: readings {} to take out its thermostat's offset {} ({})",
+                    correction.effect(),
+                    correction.entity,
+                    correction.values()
+                ));
+                if let Some(since) = correction.since(tz) {
+                    lines.push(format!("  the offset is {since}"));
+                }
+                lines.push(check_line(label, correction, tz));
+            }
+            Finding::Ambiguous(entities) => lines.push(format!(
+                "note: {label}: {} all look like its thermostat's offset, so none is taken out",
+                entities.join(", ")
+            )),
+            Finding::Unrecorded(entity) => lines.push(format!(
+                "note: {label}: its thermostat's offset {entity} has no value on record - Home \
+                 Assistant keeps settings only in its raw states, ten days by default - so its \
+                 readings are used as reported"
+            )),
+        }
+    }
+    lines
+}
+
+/// What the raw readings say about which way a room's offset is applied, and so how it
+/// was taken out.
+fn check_line(label: &str, correction: &Correction, tz: Tz) -> String {
+    let unit = &correction.unit;
+    let change = |(at, from, to): (i64, f64, f64)| {
+        format!(
+            "went from {} to {} at {}",
+            format_offset(from, unit),
+            format_offset(to, unit),
+            local_stamp(at, tz)
+        )
+    };
+    let times = |count: usize| {
+        if count == 1 {
+            "once".to_string()
+        } else {
+            format!("{count} times")
+        }
+    };
+    match &correction.check {
+        Check::Added { changes } => format!(
+            "  checked: the reading moved with the offset when it changed ({}), so the \
+             thermostat adds it to what it measures",
+            times(*changes)
+        ),
+        Check::Subtracted {
+            changes,
+            first: (at, moved),
+        } => format!(
+            "  checked: when the offset {}, the reading moved by {} - the other way ({}), so \
+             this thermostat subtracts it from what it measures, and it is taken out that way",
+            change(*at),
+            format_offset(*moved, unit),
+            times(*changes)
+        ),
+        Check::Untested => "  not checked: the offset has not changed while raw readings were \
+             kept, so it is taken to be added to what the thermostat measures, as Zigbee and \
+             Matter thermostats do"
+            .to_string(),
+        Check::Unmoved { first: (at, _) } => format!(
+            "warning: {label}: the reading did not move when its offset {}, as though it were \
+             recorded without it; it is taken out all the same",
+            change(*at)
+        ),
+        Check::Mixed { added, subtracted } => format!(
+            "warning: {label}: the reading moved with the offset at {added} of its changes and \
+             against it at {subtracted}; it is taken to be added, as Zigbee and Matter \
+             thermostats do"
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
