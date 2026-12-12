@@ -19,6 +19,12 @@
 //! A house heating radiators and floors on the one curve - a floor fed through a return
 //! temperature limiter, say - is set for its radiators: the reference is the coldest
 //! radiator room, and a floor loop is opened or throttled to match.
+//!
+//! The lowest curve that heats every room is the one the coldest room needs, so a radiator
+//! too small for the curve wanted pushes it up for the whole house. Every run says what
+//! its reference room costs: how much less supply the next coldest would need. A room the
+//! runs file lists as undersupplied is never the reference: the curve is set for the
+//! others, and it is named as short of its target.
 
 use std::collections::HashMap;
 
@@ -47,6 +53,9 @@ pub const MIN_OUTSIDE_SPREAD: f64 = 5.0;
 /// A run milder than this outside, in °C, says less about the valves: the spread between
 /// the rooms shifts with the weather, and the valves have to suit the cold.
 pub const MILD: f64 = 5.0;
+/// A reference room costing this much more supply than the next coldest, in K, is worth
+/// asking about: is its radiator too small for the supply wanted?
+pub const COSTLY: f64 = 2.0;
 
 /// The thresholds the runs are judged by.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -107,6 +116,13 @@ pub struct Settled {
     /// The floors more than the tolerance below a radiator reference, the furthest first:
     /// their loops are opened further, rather than the curve raised.
     pub open: Vec<usize>,
+    /// The rooms listed as undersupplied that were recorded in the run.
+    pub undersupplied: Vec<usize>,
+    /// Those more than the tolerance below the reference, the furthest first: short of their
+    /// targets once the curve puts the reference on its own.
+    pub short: Vec<usize>,
+    /// What setting the curve for the reference room costs, where another room could set it.
+    pub cost: Option<Cost>,
     /// What the heating curve should do.
     pub curve: CurveChange,
     /// The supply the run's curve gave at its outside temperature, in °C.
@@ -119,10 +135,21 @@ pub struct Settled {
 }
 
 impl Settled {
-    /// Whether every room settled within the tolerance of the reference.
+    /// Whether every room settled within the tolerance of the reference, but those listed
+    /// as undersupplied below it.
     pub fn balanced(&self) -> bool {
         self.throttle.is_empty() && self.open.is_empty()
     }
+}
+
+/// What setting the curve for the reference room costs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cost {
+    /// The room the curve would be set for without the reference: the next coldest of those
+    /// that could set it.
+    pub next: usize,
+    /// How much more supply the reference needed than that room would, in K.
+    pub supply: f64,
 }
 
 /// One room over a run's settled days.
@@ -360,16 +387,36 @@ fn settle(run: &Run, heating: &[Heating], days: &[Day], settings: Settings) -> O
         .enumerate()
         .filter_map(|(room, deviation)| Some((room, (*deviation)?)))
         .collect();
-    let radiators: Vec<(usize, f64)> = recorded
+    let mixed = recorded
+        .iter()
+        .any(|(room, _)| heating[*room] == Heating::Radiator)
+        && recorded
+            .iter()
+            .any(|(room, _)| heating[*room] == Heating::Underfloor);
+    // A room listed as undersupplied never sets the curve - unless every room is listed.
+    let undersupplied: Vec<usize> = recorded
+        .iter()
+        .map(|(room, _)| *room)
+        .filter(|room| run.undersupplied.contains(room))
+        .collect();
+    let candidates: Vec<(usize, f64)> = match recorded
+        .iter()
+        .copied()
+        .filter(|(room, _)| !undersupplied.contains(room))
+        .collect::<Vec<_>>()
+    {
+        listed if listed.is_empty() => recorded.clone(),
+        listed => listed,
+    };
+    // The curve follows the radiators where the house has any: a floor is set at its own
+    // loop.
+    let radiators: Vec<(usize, f64)> = candidates
         .iter()
         .copied()
         .filter(|(room, _)| heating[*room] == Heating::Radiator)
         .collect();
-    // The curve follows the radiators where the house has any: a floor is set at its own
-    // loop.
-    let mixed = !radiators.is_empty() && radiators.len() < recorded.len();
     let eligible = if radiators.is_empty() {
-        &recorded
+        &candidates
     } else {
         &radiators
     };
@@ -395,18 +442,24 @@ fn settle(run: &Run, heating: &[Heating], days: &[Day], settings: Settings) -> O
         .map(|(room, _)| *room)
         .collect();
     furthest(&mut throttle);
-    let mut open: Vec<usize> = recorded
+    let below: Vec<usize> = recorded
         .iter()
         .filter(|(_, deviation)| lowest - deviation > settings.tolerance)
         .map(|(room, _)| *room)
         .collect();
+    let (mut short, mut open): (Vec<usize>, Vec<usize>) = below
+        .into_iter()
+        .partition(|room| undersupplied.contains(room));
+    furthest(&mut short);
     furthest(&mut open);
     let next = eligible
         .iter()
+        .copied()
         .filter(|(room, _)| *room != reference)
+        .min_by(|left, right| left.1.total_cmp(&right.1));
+    let far_below = next
         .map(|(_, deviation)| deviation - lowest)
-        .fold(f64::INFINITY, f64::min);
-    let far_below = (next.is_finite() && next >= FAR_BELOW).then_some(next);
+        .filter(|apart| *apart >= FAR_BELOW);
 
     let heizkurve = run.heizkurve;
     let supply = heizkurve.supply(outside);
@@ -421,6 +474,10 @@ fn settle(run: &Run, heating: &[Heating], days: &[Day], settings: Settings) -> O
         )
     };
     let niveau = needed_by(reference, lowest) - supply;
+    let cost = next.map(|(room, deviation)| Cost {
+        next: room,
+        supply: needed_by(reference, lowest) - needed_by(room, deviation),
+    });
     let results = deviations
         .iter()
         .enumerate()
@@ -442,6 +499,9 @@ fn settle(run: &Run, heating: &[Heating], days: &[Day], settings: Settings) -> O
         spread: high - low,
         throttle,
         open,
+        undersupplied,
+        short,
+        cost,
         curve: CurveChange {
             rooms: -lowest,
             niveau,
@@ -638,6 +698,7 @@ mod tests {
             heizkurve: curve(1.4, 0.0),
             raumsoll_given: false,
             targets: targets.to_vec(),
+            undersupplied: Vec::new(),
             comment: String::new(),
         }
     }
@@ -833,6 +894,52 @@ mod tests {
     }
 
     #[test]
+    fn a_room_listed_as_undersupplied_does_not_set_the_curve() {
+        // The bathroom's radiator is too small: 1.8 K under, the living room 0.4 K over and
+        // the kitchen 0.7 K.
+        let outside = days("2025-01-06", &[0.0; 3]);
+        let rooms = [
+            days("2025-01-06", &[21.4; 3]),
+            days("2025-01-06", &[21.2; 3]),
+            days("2025-01-06", &[19.2; 3]),
+        ];
+        let heating = [Heating::Radiator; 3];
+        let read = |listed: Vec<usize>| {
+            let mut first = run(1, "2025-01-06", Some("2025-01-08"), &[21.0, 20.5, 21.0]);
+            first.undersupplied = listed;
+            analyse(&[first], &heating, &outside, &rooms, SETTINGS)[0]
+                .settled
+                .clone()
+                .unwrap()
+        };
+        // Unlisted, it sets the curve - the curve would rise by 1.8 K of room for it - and
+        // what that costs is how much less supply the next coldest, the living room, needs.
+        let unlisted = read(Vec::new());
+        assert_eq!(unlisted.reference, 2);
+        assert!(!unlisted.curve.fits && unlisted.curve.rooms > 1.7);
+        assert_eq!(unlisted.throttle, [1, 0]);
+        let cost = unlisted.cost.unwrap();
+        assert_eq!(cost.next, 0);
+        let living = unlisted.rooms[0].unwrap();
+        assert!((cost.supply - (unlisted.needed - living.needed)).abs() < 1e-9);
+        assert!(cost.supply > 4.0, "{}", cost.supply);
+        // Listed, the living room sets it, the curve fits, and the bathroom is short by
+        // 2.2 K.
+        let listed = read(vec![2]);
+        assert_eq!(listed.reference, 0);
+        assert!(listed.curve.fits);
+        assert!(listed.throttle.is_empty() && listed.open.is_empty());
+        assert_eq!(listed.short, [2]);
+        assert_eq!(listed.undersupplied, [2]);
+        assert!((listed.rooms[2].unwrap().above_reference + 2.2).abs() < 1e-9);
+        assert!(
+            listed.balanced(),
+            "a room listed as short does not unbalance the run"
+        );
+        assert_eq!(listed.cost.unwrap().next, 1);
+    }
+
+    #[test]
     fn a_floor_takes_three_days_that_agree() {
         // A room creeping up a quarter of a kelvin a day: two days agree, three do not.
         let outside = days("2025-01-06", &[0.0; 5]);
@@ -883,6 +990,9 @@ mod tests {
                 spread: 0.0,
                 throttle: Vec::new(),
                 open: Vec::new(),
+                undersupplied: Vec::new(),
+                short: Vec::new(),
+                cost: None,
                 curve: CurveChange {
                     rooms: 0.0,
                     niveau: 0.0,

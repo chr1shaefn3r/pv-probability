@@ -43,8 +43,8 @@ hydronic-balancing --db ha.db --outside-entity sensor.outdoor_temperature \
 ```
 
 ```
-wrote hydronic-balancing.html: 5 runs, 4 settled, 72 kB, 6.16ms
-run 1 (6 to 12 January 2025): settled over 3 days at -0.5 °C outside - spread 2.2 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +2.2 K: Niveau 0 to -4
+wrote hydronic-balancing.html: 5 runs, 4 settled, 73 kB, 6.45ms
+run 1 (6 to 12 January 2025): settled over 3 days at -0.5 °C outside - spread 2.2 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +2.2 K (Office needs 2.1 K more supply than Living room would): Niveau 0 to -4
 run 2 (15 to 21 January 2025): settled over 6 days at 0.1 °C outside - spread 0.9 K: throttle Living room and Bedroom; Office coldest radiator room against its target at +0.1 K: the curve fits
 run 3 (24 to 30 January 2025): settled over 7 days at -0.5 °C outside - spread 0.4 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
 run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside - spread 1.3 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
@@ -111,6 +111,31 @@ the coldest floor.
 
 ![The first run's rooms, floors among the radiators: the kitchen's floor throttled at its loop, the bathroom's as it is](docs/floors-light.png)
 
+## Undersupplied rooms
+
+The lowest curve that heats every room is the one the coldest room needs, which is why it
+is the reference. On a low supply temperature that room may just have the smallest
+radiator: an old radiator sized for 70 °C water gives off a sixth of its rated heat at
+35 °C. Setting the curve for it raises the supply for the whole house and has every other
+room throttled down to match.
+
+So every run says what its reference room costs: how much less supply the next coldest room
+would need to be on its target - "Office needs 2.1 K more supply than Living room would".
+Whether that is worth paying is yours to decide. To set the curve for the others instead,
+list the room at the top of the runs file, before `[targets]`:
+
+```toml
+undersupplied = ["Office"]
+```
+
+The reference is then the coldest of the other rooms, and a listed room more than the
+tolerance below it is named as short: once the curve puts the reference on its target, it
+stays about that far short of its own, its valve fully open - until a bigger radiator goes
+in. A listed room that keeps up is said to. A run's own `undersupplied` replaces the list
+for that run, and a room is named alone or as `"First floor / Bathroom"`.
+
+![The first run read with the office listed as undersupplied: the living room sets the curve, the office stays 1.3 K short, and the floors are to be opened at their loops](docs/undersupplied-light.png)
+
 ## The runs file
 
 The balancing's record, one `[[run]]` after the other, in TOML:
@@ -152,11 +177,15 @@ Inserts: bedroom 6 to 4, living room 6 to 5.5. Kitchen loop 3.0 to 2.7 l/min."""
   one, from 10 to 30 °C.
 * **`comment`**: what was changed before the run, valve by valve and loop by loop, and
   anything else worth knowing later. The report shows it as written, line breaks included.
+* **`undersupplied`**: the rooms the curve is not raised for - [see
+  above](#undersupplied-rooms). At the top of the file it holds for every run, and below
+  `[[run]]` for that run alone.
 
 [`balancing.example.toml`](balancing.example.toml) is a complete one, matching the demo
 database. Mistakes are named rather than guessed around: an unknown key, a room the rooms
 file does not have, a room without a target, a curve no Vitotronic can be set to, runs out
-of order or overlapping, and a run without a `last_day` that is not the last all stop the
+of order or overlapping, a run without a `last_day` that is not the last, and
+`undersupplied` written below `[targets]` - where TOML counts it as a target - all stop the
 tool with the run or the room named in the message.
 
 The tool never knows how far a valve is open - only you do, so write it in the comment. It
@@ -173,12 +202,16 @@ assumes the reference room's valve stays fully open, and says so.
   room's daily mean stayed within `--settled-within` (0.4 K): two days at least, three with
   a floor in it. Until then the run is "not settled yet", and the report names the rooms
   still moving and how far they moved over those days.
-* **The reference room is the coldest radiator room against its target.** The spread is
-  how far apart the rooms settled. A room more than `--tolerance` (0.5 K) above the
-  reference is throttled, the furthest first, a floor more than that below it opened
-  further, and the run is balanced when none is. A reference room 1.5 K or more below the
-  next coldest radiator room is worth a look before the curve is raised for it alone: a
-  radiator not bled, not hot all over, or too small for its room.
+* **The reference room is the coldest radiator room against its target**, of those not
+  listed as undersupplied. The spread is how far apart the rooms settled. A room more than
+  `--tolerance` (0.5 K) above the reference is throttled, the furthest first, a floor more
+  than that below it opened further, and the run is balanced when none is; a listed room
+  below it is named as short. A reference room 1.5 K or more below the next coldest
+  radiator room is worth a look before the curve is raised for it alone: a radiator not
+  bled, not hot all over, or too small for its room.
+* **The reference room's cost is always shown**: how much less supply the next coldest
+  room it could be would need, from the same estimate as below. From 2 K on, the report
+  asks whether its radiator is too small for the supply you want.
 * **The curve fits when the reference room is within the tolerance of its target.**
   Otherwise the report gives the Niveau change, in whole kelvin as the boiler takes it,
   that would have put the reference room on its target - and the Raumsoll change that moves

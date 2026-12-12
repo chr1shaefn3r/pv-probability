@@ -148,6 +148,11 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     );
     assert!(run.contains("Office coldest radiator room"), "{run}");
     assert!(run.contains("Niveau 0 to -4"), "{run}");
+    // What setting the curve for the office costs: more supply than the living room needs.
+    assert!(
+        run.contains("(Office needs 2.1 K more supply than Living room would)"),
+        "{run}"
+    );
     // The curve lowered as it said: it fits; two rooms still a little warm.
     let run = line(&stdout, "run 2 ");
     assert!(run.contains("throttle Living room and Bedroom"), "{run}");
@@ -207,6 +212,26 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     let html = std::fs::read_to_string(&early).unwrap();
     assert!(html.contains("Keep the conditions and read again tomorrow"));
     assert!(html.contains("No run has settled yet"));
+
+    // The office listed as undersupplied: the living room sets the curve, which comes down
+    // further, and the office is named as short of its target.
+    let listed = scratch.path("listed.toml");
+    let example = std::fs::read_to_string(manifest("balancing.example.toml")).unwrap();
+    std::fs::write(&listed, format!("undersupplied = [\"Office\"]\n{example}")).unwrap();
+    let out = scratch.path("listed.html");
+    let stdout = succeeded(&hydronic_balancing(&db, &listed, &out, &[]));
+    let run = line(&stdout, "run 1 ");
+    assert!(
+        run.contains("Office 1.3 K short (undersupplied)")
+            && run.contains("Living room coldest radiator room the curve is set for")
+            && run.contains("Niveau 0 to -7"),
+        "{run}"
+    );
+    let html = std::fs::read_to_string(&out).unwrap();
+    assert!(
+        html.contains("Office is listed as undersupplied: the curve is set for the other rooms")
+    );
+    assert!(html.contains("short: undersupplied"));
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! every run's rooms against their targets, what to throttle and where the heating curve
 //! should go.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::time::Instant;
 
@@ -23,7 +24,7 @@ use ha_rooms::read::{read_room_thermometer, read_thermometer};
 use ha_rooms::rooms::House;
 
 use hydronic_balancing::analysis::{
-    CurveReading, RunResult, Settings, Status, Suggestion, analyse, read_curve,
+    COSTLY, CurveReading, RunResult, Settings, Status, Suggestion, analyse, read_curve,
 };
 use hydronic_balancing::cli::Args;
 use hydronic_balancing::curve::{format_neigung, format_niveau, round_niveau};
@@ -386,11 +387,20 @@ fn run_line(result: &RunResult, rooms: &[&str]) -> String {
     if !settled.open.is_empty() {
         steps.push(format!("open the floor loop of {}", names(&settled.open)));
     }
-    let spread = if steps.is_empty() {
+    let mut spread = if steps.is_empty() {
         "balanced".to_string()
     } else {
         steps.join(", ")
     };
+    for room in &settled.short {
+        let short = settled.rooms[*room].map_or(0.0, |result| -result.above_reference);
+        let _ = write!(
+            spread,
+            ", {} {} short (undersupplied)",
+            rooms[*room],
+            format_spread(short)
+        );
+    }
     let heizkurve = run.heizkurve;
     let curve = if settled.curve.fits {
         "the curve fits".to_string()
@@ -406,16 +416,30 @@ fn run_line(result: &RunResult, rooms: &[&str]) -> String {
             format!("Raumsoll {}", format_kelvin(settled.curve.raumsoll))
         }
     };
+    let cost = settled
+        .cost
+        .filter(|cost| cost.supply >= COSTLY)
+        .map(|cost| {
+            format!(
+                " ({} needs {} more supply than {} would)",
+                rooms[settled.reference],
+                format_spread(cost.supply),
+                rooms[cost.next]
+            )
+        })
+        .unwrap_or_default();
     format!(
-        "{head}: settled over {} days at {} outside - spread {}: {spread}; {} {} at {}: {curve}",
+        "{head}: settled over {} days at {} outside - spread {}: {spread}; {} {} at {}{cost}: \
+         {curve}",
         settled.days,
         format_celsius(settled.outside),
         format_spread(settled.spread),
         rooms[settled.reference],
-        if settled.mixed {
-            "coldest radiator room against its target"
-        } else {
-            "coldest against its target"
+        match (settled.mixed, settled.undersupplied.is_empty()) {
+            (false, true) => "coldest against its target",
+            (true, true) => "coldest radiator room against its target",
+            (false, false) => "coldest of the rooms the curve is set for",
+            (true, false) => "coldest radiator room the curve is set for",
         },
         format_kelvin(-settled.curve.rooms)
     )

@@ -32,6 +32,17 @@
 #
 # comment is for what was changed before the run, valve by valve, and anything else worth
 # knowing later. It is shown in the report as written, line breaks included.
+#
+# The curve is set for the coldest room against its target: the lowest curve that heats
+# every room. A room whose radiator is too small for the supply you want - an old radiator
+# on a low supply temperature - would push the curve up for the whole house, and the report
+# says what it costs. To set the curve for the others instead, list it at the top of the
+# file, before [targets]; the report then says how far short of its target it stays:
+#
+#   undersupplied = ["Office"]
+#
+# A run's own undersupplied = [...] replaces the list for that run - after a bigger
+# radiator went in, say.
 
 [targets]
 default = 20

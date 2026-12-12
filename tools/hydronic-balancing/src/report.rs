@@ -15,7 +15,7 @@ use ha_report::layout::{
 use ha_rooms::rooms::{Heating, House};
 
 use crate::analysis::{
-    CurveReading, MILD, MIN_OUTSIDE_SPREAD, MIN_SETTLED_DAYS_UNDERFLOOR, Point, RunResult,
+    COSTLY, CurveReading, MILD, MIN_OUTSIDE_SPREAD, MIN_SETTLED_DAYS_UNDERFLOOR, Point, RunResult,
     STEADY_OUTSIDE, Settings, Settled, Status, Suggestion,
 };
 use crate::curve::{self, Heizkurve, format_neigung, format_niveau};
@@ -106,13 +106,17 @@ impl ReportOptions {
     }
 }
 
-/// How the reference room is named: the coldest against its target, of the radiator rooms
-/// where the house heats floors too.
-fn coldest(mixed: bool) -> &'static str {
-    if mixed {
-        "the coldest radiator room against its target"
-    } else {
-        "the coldest against its target"
+/// How the reference room is named: the coldest against its target - of the radiator
+/// rooms where the house heats floors too, of the rooms the curve is set for where some are
+/// listed as undersupplied.
+fn coldest(mixed: bool, listed: bool) -> &'static str {
+    match (mixed, listed) {
+        (false, false) => "the coldest against its target",
+        (true, false) => "the coldest radiator room against its target",
+        (false, true) => "the coldest against its target of the rooms the curve is set for",
+        (true, true) => {
+            "the coldest radiator room against its target, of those the curve is set for"
+        }
     }
 }
 
@@ -134,7 +138,13 @@ pub fn page(
         body.push_str(&run_section(result, options, together));
     }
     match curve {
-        Some(curve) => body.push_str(&curve_section(curve, options)),
+        Some(curve) => body.push_str(&curve_section(
+            curve,
+            options,
+            results
+                .last()
+                .map_or(&[][..], |result| &result.run.undersupplied),
+        )),
         None => body.push_str(
             "<section class=\"panel curve\"><h2>Heizkurve</h2><p>No run yet.</p></section>",
         ),
@@ -385,7 +395,7 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
         None => html.push_str(&waiting(result, &rooms, options.settings)),
     }
     if !result.days.is_empty() {
-        html.push_str(&day_table(result, &rooms, &run.targets));
+        html.push_str(&day_table(result, &rooms, &run.targets, &run.undersupplied));
     }
     html.push_str(&run_notes(result, &rooms));
     html.push_str("</section>");
@@ -406,6 +416,22 @@ impl View<'_> {
         self.rooms[self.settled.reference]
     }
 
+    /// How the reference room is named in this run.
+    fn phrase(&self) -> &'static str {
+        coldest(self.mixed, !self.settled.undersupplied.is_empty())
+    }
+
+    /// What stands beside a room's name: its floor, its heating where that is a floor, and
+    /// whether it is listed as undersupplied.
+    fn aside(&self, room: usize) -> String {
+        let aside = self.rooms[room].aside();
+        if self.settled.undersupplied.contains(&room) {
+            format!("{aside} · undersupplied")
+        } else {
+            aside
+        }
+    }
+
     /// How far above the reference a room settled, against their targets.
     fn above(&self, room: usize) -> f64 {
         self.settled.rooms[room].map_or(0.0, |result| result.above_reference)
@@ -421,6 +447,8 @@ impl View<'_> {
             "throttle"
         } else if self.settled.open.contains(&room) {
             "open further"
+        } else if self.settled.short.contains(&room) {
+            "short: undersupplied"
         } else {
             "as it is"
         }
@@ -443,7 +471,7 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
     let tolerance = format_spread(settings.tolerance);
     let reference = view.reference();
     let name = escape(reference.name);
-    let phrase = coldest(view.mixed);
+    let phrase = view.phrase();
     let floors = view
         .members
         .iter()
@@ -460,11 +488,28 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
         "<div class=\"verdict\"><h3>Spread <span class=\"figure\">{}</span></h3>",
         escape(&format_spread(reading.spread))
     );
+    let names = |rooms: &[usize]| -> String {
+        let names: Vec<String> = rooms
+            .iter()
+            .map(|room| view.rooms[*room].name.to_string())
+            .collect();
+        joined(&names)
+    };
     if reading.balanced() {
         let _ = write!(
             html,
-            "<p><strong>Balanced.</strong> Every room settled within {tolerance} of {name}, \
+            "<p><strong>Balanced{}.</strong> Every {}room settled within {tolerance} of {name}, \
              {phrase}. Leave the {} as they are.</p>",
+            if reading.short.is_empty() {
+                String::new()
+            } else {
+                format!(", but for {}", escape(&names(&reading.short)))
+            },
+            if reading.short.is_empty() {
+                ""
+            } else {
+                "other "
+            },
             match (radiators, floors) {
                 (true, true) => "valves and loops",
                 (false, true) => "loops",
@@ -542,6 +587,60 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
             reference.valve()
         );
     }
+    // The rooms listed as undersupplied: short of their targets, or keeping up after all.
+    if !reading.short.is_empty() {
+        let short: Vec<String> = reading
+            .short
+            .iter()
+            .enumerate()
+            .map(|(index, room)| {
+                format!(
+                    "<strong>{}</strong> ({}{})",
+                    escape(view.rooms[*room].name),
+                    escape(&format_spread(view.above(*room))),
+                    if index == 0 {
+                        format!(" below {name}")
+                    } else {
+                        String::new()
+                    }
+                )
+            })
+            .collect();
+        let one = short.len() == 1;
+        let _ = write!(
+            html,
+            "<p>{} {} listed as undersupplied, so the curve is not raised for {}: once it puts \
+             {name} on its target, {} about that far short of {} own, {} fully open. {} would \
+             bring {} up - or a warmer curve, for every room.</p>",
+            joined(&short),
+            if one { "is" } else { "are" },
+            if one { "it" } else { "them" },
+            if one { "it stays" } else { "they stay" },
+            if one { "its" } else { "their" },
+            if one { "its valve" } else { "valves" },
+            if one {
+                "A bigger radiator"
+            } else {
+                "Bigger radiators"
+            },
+            if one { "it" } else { "them" }
+        );
+    }
+    let keeping_up: Vec<usize> = reading
+        .undersupplied
+        .iter()
+        .copied()
+        .filter(|room| !reading.short.contains(room))
+        .collect();
+    if !keeping_up.is_empty() {
+        let _ = write!(
+            html,
+            "<p class=\"note\">{} {} listed as undersupplied, but kept up at this curve: within \
+             {tolerance} of {name} or above.</p>",
+            escape(&names(&keeping_up)),
+            if keeping_up.len() == 1 { "is" } else { "are" }
+        );
+    }
     if !reading.balanced() && view.settled.outside > MILD {
         let _ = write!(
             html,
@@ -567,7 +666,8 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
         let _ = write!(
             html,
             "<p class=\"caution\">{name} sits {} below the next coldest room. Before the curve \
-             is raised for it alone, {check}.</p>",
+             is raised for it alone, {check}. If it is just too small for the supply you want, \
+             list it as undersupplied in the runs file.</p>",
             escape(&format_spread(below))
         );
     }
@@ -629,6 +729,36 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
                 "<p class=\"note\">One run tells the curve's level at its own outside \
                  temperature only; the Heizkurve section below reads the runs together, slope \
                  and all.</p>",
+            );
+        }
+    }
+    // What setting the curve for the reference room costs every room.
+    if let Some(cost) = reading.cost {
+        let next = escape(view.rooms[cost.next].name);
+        if cost.supply < 0.5 {
+            let _ = write!(
+                html,
+                "<p class=\"note\">{name} sets the curve at next to no cost: {next}, the next \
+                 coldest it could be set for, would need about as much supply.</p>"
+            );
+        } else {
+            let _ = write!(
+                html,
+                "<p class=\"cost\">{name} sets the curve: {next}, the next coldest it could be \
+                 set for, would be on its target with about <strong>{} less supply</strong> - \
+                 what {name} costs every room.{}</p>",
+                escape(&format_spread(cost.supply)),
+                if cost.supply >= COSTLY
+                    && view.rooms[reading.reference].heating == Heating::Radiator
+                {
+                    format!(
+                        " If {name}'s radiator is too small for the supply you want, list it as \
+                         undersupplied in the runs file: the curve is then set for the others, \
+                         and the report says how far short {name} stays."
+                    )
+                } else {
+                    String::new()
+                }
             );
         }
     }
@@ -893,15 +1023,13 @@ fn deviation_chart(view: &View<'_>, tolerance: f64) -> String {
             LABEL_WIDTH - 10.0,
             y + BAR / 2.0 + 4.0,
             escape(label.name),
-            escape(&label.aside())
+            escape(&view.aside(*room))
         );
         let above = view.above(*room);
         let verdict = match view.action(*room) {
-            "keep fully open" => format!(
-                "{}: keep its {} fully open",
-                coldest(view.mixed),
-                label.valve()
-            ),
+            "keep fully open" => {
+                format!("{}: keep its {} fully open", view.phrase(), label.valve())
+            }
             "throttle first" => format!(
                 "{} above {}: throttle its {} first",
                 format_spread(above),
@@ -916,6 +1044,11 @@ fn deviation_chart(view: &View<'_>, tolerance: f64) -> String {
             ),
             "open further" => format!(
                 "{} below {}: open its loop further",
+                format_spread(above),
+                reference.name
+            ),
+            "short: undersupplied" => format!(
+                "{} below {}: short of its target, listed as undersupplied",
                 format_spread(above),
                 reference.name
             ),
@@ -975,7 +1108,7 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
          <th scope=\"col\">From {0}</th><th scope=\"col\" class=\"text\">{3}</th></tr></thead>\
          <tbody>",
         escape(view.reference().name),
-        coldest(view.mixed),
+        view.phrase(),
         if floors { "valve or loop" } else { "valve" },
         if floors { "Valve or loop" } else { "Valve" }
     );
@@ -985,7 +1118,7 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
             html,
             "<tr><th scope=\"row\">{}<span class=\"floor\"> {}</span></th>",
             escape(label.name),
-            escape(&label.aside())
+            escape(&view.aside(*room))
         );
         match view.settled.rooms[*room] {
             Some(result) => {
@@ -998,7 +1131,10 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
                     escape(&table_celsius(targets[*room])),
                     escape(&format_kelvin(result.deviation)),
                     escape(&format_from_reference(result.above_reference)),
-                    if action.starts_with("throttle") || action == "open further" {
+                    if action.starts_with("throttle")
+                        || action == "open further"
+                        || action.starts_with("short")
+                    {
                         " act"
                     } else {
                         ""
@@ -1022,7 +1158,12 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
 /// Every day of the run: the outside's mean and every room's against its target, the days
 /// the run is read over marked. Open while a run has not settled: it is the day-by-day
 /// answer to whether it has yet.
-fn day_table(result: &RunResult, rooms: &[Label<'_>], targets: &[f64]) -> String {
+fn day_table(
+    result: &RunResult,
+    rooms: &[Label<'_>],
+    targets: &[f64],
+    undersupplied: &[usize],
+) -> String {
     let from = match result.status {
         Status::Settled { from } => Some(from),
         _ => None,
@@ -1066,7 +1207,11 @@ fn day_table(result: &RunResult, rooms: &[Label<'_>], targets: &[f64]) -> String
             html,
             "<tr><th scope=\"row\">{}<span class=\"floor\"> {}</span></th>",
             escape(label.name),
-            escape(&label.aside())
+            escape(&if undersupplied.contains(&room) {
+                format!("{} · undersupplied", label.aside())
+            } else {
+                label.aside()
+            })
         );
         for (index, day) in result.days.iter().enumerate() {
             match day.rooms[room] {
@@ -1156,7 +1301,7 @@ fn run_notes(result: &RunResult, rooms: &[Label<'_>]) -> String {
 }
 
 /// The heating curve the runs ask for, drawn against the ones they ran on.
-fn curve_section(reading: &CurveReading, options: &ReportOptions) -> String {
+fn curve_section(reading: &CurveReading, options: &ReportOptions, listed: &[usize]) -> String {
     let mut html = String::from("<section class=\"panel curve\" id=\"curve\"><h2>Heizkurve</h2>");
     let rooms = options.rooms();
     let mixed = options.mixed();
@@ -1183,7 +1328,7 @@ fn curve_section(reading: &CurveReading, options: &ReportOptions) -> String {
          first to settle - with every {} open, as a balancing begins. Its {} stays fully open, \
          every other room is throttled down to it, and what each run needed to put it on target \
          is a point on the curve the house wants.</p>",
-        coldest(mixed),
+        coldest(mixed, !listed.is_empty()),
         options.valves(),
         rooms[reference].valve()
     );
@@ -1191,6 +1336,23 @@ fn curve_section(reading: &CurveReading, options: &ReportOptions) -> String {
         html.push_str(
             "<p>The house heats floors as well as radiators. A floor is brought to its target \
              at its loop, and the curve follows the radiators.</p>",
+        );
+    }
+    if !listed.is_empty() {
+        let names: Vec<String> = listed
+            .iter()
+            .map(|room| rooms[*room].name.to_string())
+            .collect();
+        let one = names.len() == 1;
+        let _ = write!(
+            html,
+            "<p>{} {} listed as undersupplied: the curve is set for the other rooms, and leaves \
+             {} short of {} target{}.</p>",
+            escape(&joined(&names)),
+            if one { "is" } else { "are" },
+            if one { "it" } else { "them" },
+            if one { "its" } else { "their" },
+            if one { "" } else { "s" }
         );
     }
     let text = match &reading.suggestion {
@@ -1810,6 +1972,7 @@ const BALANCING_CSS: &str = "
 .panel p strong { color: var(--ink); }
 .panel .note { font-size: 0.8rem; color: var(--ink-muted); }
 .panel .caution { color: var(--ink); }
+.panel .cost { font-size: 0.85rem; }
 .panel a { color: inherit; }
 .run-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.75rem; }
 .run h2 { font-size: 1rem; color: var(--ink); margin-bottom: 0.5rem; }

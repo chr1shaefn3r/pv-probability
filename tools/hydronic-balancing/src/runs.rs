@@ -31,6 +31,20 @@
 //!
 //! The last run may leave out its `last_day`: it is still going, and is read up to the
 //! last day on record.
+//!
+//! The curve is set for the coldest room against its target: the lowest curve that heats
+//! every room. A room whose radiator is too small for the curve wanted - an old radiator on
+//! a low supply temperature - would push it up for every room, so the file may list it:
+//!
+//! ```toml
+//! undersupplied = ["Bathroom"]
+//! ```
+//!
+//! at the top of the file, before `[targets]`. The curve is then set for the others, and the
+//! report says how far short the room stays.
+//! A run's own `undersupplied` replaces the file's for that run - after a bigger radiator
+//! went in, say. A room is named alone, or as `"First floor / Bathroom"` where two floors
+//! have one of that name.
 
 use std::path::Path;
 
@@ -65,6 +79,9 @@ pub struct Run {
     pub raumsoll_given: bool,
     /// Every room's target in °C, in the rooms file's order.
     pub targets: Vec<f64>,
+    /// The rooms the curve is not raised for, as their radiators are too small for it, by
+    /// their place in the rooms file's order.
+    pub undersupplied: Vec<usize>,
     /// What was changed before the run, and anything else worth keeping, as written.
     pub comment: String,
 }
@@ -80,6 +97,7 @@ impl Run {
 #[serde(deny_unknown_fields)]
 struct File {
     targets: Option<toml::Table>,
+    undersupplied: Option<Vec<String>>,
     #[serde(default)]
     run: Vec<RunEntry>,
 }
@@ -91,6 +109,7 @@ struct RunEntry {
     last_day: Option<Value>,
     heizkurve: Option<HeizkurveEntry>,
     targets: Option<toml::Table>,
+    undersupplied: Option<Vec<String>>,
     #[serde(default)]
     comment: String,
 }
@@ -148,6 +167,10 @@ impl Runs {
         let shared = match &file.targets {
             Some(table) => targets(table, house, "[targets]")?,
             None => Targets::default(),
+        };
+        let shared_undersupplied = match &file.undersupplied {
+            Some(names) => rooms_named(names, house, "undersupplied")?,
+            None => Vec::new(),
         };
 
         let mut runs: Vec<Run> = Vec::with_capacity(file.run.len());
@@ -234,6 +257,11 @@ impl Runs {
                 room_targets.push(target);
             }
 
+            let undersupplied = match &entry.undersupplied {
+                Some(names) => rooms_named(names, house, &format!("{label}'s undersupplied"))?,
+                None => shared_undersupplied.clone(),
+            };
+
             runs.push(Run {
                 number,
                 first_day,
@@ -245,10 +273,63 @@ impl Runs {
                 },
                 raumsoll_given: heizkurve.raumsoll.is_some(),
                 targets: room_targets,
+                undersupplied,
                 comment: entry.comment.trim().to_string(),
             });
         }
         Ok(Runs { runs })
+    }
+}
+
+/// Rooms as a list names them - `Kitchen`, or `First floor / Bathroom` where two floors
+/// have one of that name - as their places in the rooms file's order, in that order.
+fn rooms_named(names: &[String], house: &House, whose: &str) -> Result<Vec<usize>> {
+    let mut found: Vec<usize> = Vec::with_capacity(names.len());
+    for name in names {
+        let room = room_named(name, house).with_context(|| format!("{whose} names {name:?}"))?;
+        if !found.contains(&room) {
+            found.push(room);
+        }
+    }
+    found.sort_unstable();
+    Ok(found)
+}
+
+/// A room by its name alone, or by its floor and name, as its place in the rooms file's
+/// order.
+fn room_named(name: &str, house: &House) -> Result<usize> {
+    let name = name.trim();
+    if let Some(index) = house
+        .rooms()
+        .position(|(floor, room)| format!("{} / {}", floor.name, room.name) == name)
+    {
+        return Ok(index);
+    }
+    let found: Vec<(usize, &str)> = house
+        .rooms()
+        .enumerate()
+        .filter(|(_, (_, room))| room.name == name)
+        .map(|(index, (floor, _))| (index, floor.name.as_str()))
+        .collect();
+    match found.as_slice() {
+        [(index, _)] => Ok(*index),
+        [] => {
+            let mut names: Vec<&str> = house.rooms().map(|(_, room)| room.name.as_str()).collect();
+            names.dedup();
+            bail!(
+                "the rooms file has no room of that name; its rooms are {}",
+                names.join(", ")
+            )
+        }
+        several => bail!(
+            "there is one on {}; name it with its floor, as \"{} / {name}\"",
+            several
+                .iter()
+                .map(|(_, floor)| *floor)
+                .collect::<Vec<_>>()
+                .join(" and on "),
+            several[0].1
+        ),
     }
 }
 
@@ -279,6 +360,11 @@ fn targets(table: &toml::Table, house: &House, whose: &str) -> Result<Targets> {
         names.join(", ")
     };
     for (key, value) in table {
+        ensure!(
+            key != "undersupplied",
+            "{whose} holds undersupplied: write it at the top of the file, before [targets] - \
+             below a table, TOML counts it as one of the table's keys"
+        );
         if let Value::Table(rooms) = value {
             let Some(floor) = house.floors.iter().find(|floor| &floor.name == key) else {
                 bail!(
@@ -509,6 +595,39 @@ mod tests {
             overlapping.contains("run 2 starts on 2025-01-10, before run 1 ended on 2025-01-10"),
             "{overlapping}"
         );
+    }
+
+    #[test]
+    fn rooms_listed_as_undersupplied_hold_for_every_run_unless_one_says_otherwise() {
+        let runs = parse(&format!(
+            "undersupplied = [\"Bedroom\", \"Ground floor / Bathroom\"]\n[targets]\ndefault = 20\n\
+             {RUN}\n[[run]]\nfirst_day = 2025-01-13\nheizkurve = {{ neigung = 1.4, niveau = 0 }}\n\
+             undersupplied = []\n"
+        ))
+        .unwrap();
+        // Living room, Bathroom downstairs, Bedroom, Bathroom upstairs.
+        assert_eq!(runs.runs[0].undersupplied, [1, 2]);
+        assert!(
+            runs.runs[1].undersupplied.is_empty(),
+            "a bigger radiator went in"
+        );
+        let ambiguous = error(&format!(
+            "undersupplied = [\"Bathroom\"]\n[targets]\ndefault = 20\n{RUN}"
+        ));
+        assert!(
+            ambiguous.contains("undersupplied names \"Bathroom\"")
+                && ambiguous.contains("as \"Ground floor / Bathroom\""),
+            "{ambiguous}"
+        );
+        let unknown = error(&format!(
+            "undersupplied = [\"Attic\"]\n[targets]\ndefault = 20\n{RUN}"
+        ));
+        assert!(unknown.contains("no room of that name"), "{unknown}");
+        // Written below [targets], TOML reads it as one of the targets.
+        let misplaced = error(&format!(
+            "[targets]\ndefault = 20\nundersupplied = [\"Bedroom\"]\n{RUN}"
+        ));
+        assert!(misplaced.contains("before [targets]"), "{misplaced}");
     }
 
     #[test]
