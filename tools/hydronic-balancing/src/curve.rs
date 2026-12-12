@@ -13,12 +13,14 @@
 //! 51 °C and one of 1.2 for about 47 °C.
 //!
 //! Every room with an open valve moves with the supply. What a room needed from it follows
-//! from how a radiator works: its output grows with the water's excess over the room to the
-//! power 1.3, and has to match what the room loses to the outside. That needs no
-//! assumption about whether the curve set is the right one - which is what the runs are
-//! there to find out.
+//! from how its heating works: a radiator's output grows with the water's excess over the
+//! room to the power 1.3, a heated floor's to about 1.1, and has to match what the room
+//! loses to the outside. That needs no assumption about whether the curve set is the right
+//! one - which is what the runs are there to find out.
 
 use std::ops::RangeInclusive;
+
+use ha_rooms::rooms::Heating;
 
 /// The Neigung a Vitotronic can be set to.
 pub const NEIGUNG: RangeInclusive<f64> = 0.2..=3.5;
@@ -31,6 +33,18 @@ pub const DEFAULT_RAUMSOLL: f64 = 20.0;
 /// A radiator's output grows with the water's excess over the room to this power: the
 /// figure EN 442 rates panel radiators with.
 pub const RADIATOR_EXPONENT: f64 = 1.3;
+/// A heated floor's output grows with the water's excess over the room to about this
+/// power: nearly in step, as EN 1264 has it.
+pub const UNDERFLOOR_EXPONENT: f64 = 1.1;
+
+/// The power a room's heating gives off heat with, against the water's excess over the
+/// room.
+pub fn exponent(heating: Heating) -> f64 {
+    match heating {
+        Heating::Radiator => RADIATOR_EXPONENT,
+        Heating::Underfloor => UNDERFLOOR_EXPONENT,
+    }
+}
 
 /// A heating curve as the boiler is set.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,13 +85,19 @@ impl Heizkurve {
 /// `room` with `outside` outside, in °C.
 ///
 /// The room loses heat in step with how much warmer it is than the outside, and its
-/// radiator gives off heat in step with the water's excess over the room to the power
-/// [`RADIATOR_EXPONENT`]; where the two meet, it settles. `None` where they cannot: a room
-/// no warmer than the outside, or water no warmer than the room.
-pub fn needed_supply(supply: f64, room: f64, target: f64, outside: f64) -> Option<f64> {
+/// heating gives off heat with the water's excess over the room to the power of its
+/// [`exponent`]; where the two meet, it settles. `None` where they cannot: a room no warmer
+/// than the outside, or water no warmer than the room.
+pub fn needed_supply(
+    supply: f64,
+    room: f64,
+    target: f64,
+    outside: f64,
+    heating: Heating,
+) -> Option<f64> {
     let (excess, loss, wanted) = (supply - room, room - outside, target - outside);
     (excess > 0.5 && loss > 0.5 && wanted > 0.5)
-        .then(|| target + excess * (wanted / loss).powf(1.0 / RADIATOR_EXPONENT))
+        .then(|| target + excess * (wanted / loss).powf(1.0 / exponent(heating)))
 }
 
 /// The curve's shape at `delta`, the outside less the Raumsoll: the supply is the
@@ -198,32 +218,45 @@ mod tests {
     }
 
     #[test]
-    fn what_a_room_needed_follows_from_its_radiator() {
-        // On target already: what it got.
-        assert!((needed_supply(50.0, 21.0, 21.0, 0.0).unwrap() - 50.0).abs() < 1e-9);
-        // Too warm: less, and too cold: more.
-        let less = needed_supply(50.0, 23.0, 21.0, 0.0).unwrap();
-        let more = needed_supply(50.0, 19.0, 21.0, 0.0).unwrap();
-        assert!(less < 50.0 && more > 50.0, "{less} {more}");
-        // A radiator settling a room: water 45 °C, heat loss in step with the outside.
-        let settle = |water: f64| {
-            let (mut low, mut high) = (0.0, water);
-            for _ in 0..80 {
-                let room = (low + high) / 2.0;
-                if 0.4 * (water - room).powf(RADIATOR_EXPONENT) > room {
-                    low = room;
-                } else {
-                    high = room;
+    fn what_a_room_needed_follows_from_its_heating() {
+        for heating in [Heating::Radiator, Heating::Underfloor] {
+            // On target already: what it got.
+            let same = needed_supply(50.0, 21.0, 21.0, 0.0, heating).unwrap();
+            assert!((same - 50.0).abs() < 1e-9);
+            // Too warm: less, and too cold: more.
+            let less = needed_supply(50.0, 23.0, 21.0, 0.0, heating).unwrap();
+            let more = needed_supply(50.0, 19.0, 21.0, 0.0, heating).unwrap();
+            assert!(less < 50.0 && more > 50.0, "{less} {more}");
+            // A room settling where its heating gives off what it loses: water 45 °C, heat
+            // loss in step with the outside.
+            let settle = |water: f64| {
+                let (mut low, mut high) = (0.0, water);
+                for _ in 0..80 {
+                    let room = (low + high) / 2.0;
+                    if 0.4 * (water - room).powf(exponent(heating)) > room {
+                        low = room;
+                    } else {
+                        high = room;
+                    }
                 }
-            }
-            (low + high) / 2.0
-        };
-        let room = settle(45.0);
-        let needed = needed_supply(45.0, room, 21.0, 0.0).unwrap();
-        assert!((settle(needed) - 21.0).abs() < 1e-6, "{room} {needed}");
-        // A room no warmer than outside, or water no warmer than the room, tells nothing.
-        assert_eq!(needed_supply(15.0, 18.0, 20.0, 0.0), None);
-        assert_eq!(needed_supply(50.0, 5.0, 20.0, 5.0), None);
+                (low + high) / 2.0
+            };
+            let room = settle(45.0);
+            let needed = needed_supply(45.0, room, 21.0, 0.0, heating).unwrap();
+            assert!(
+                (settle(needed) - 21.0).abs() < 1e-6,
+                "{heating:?}: {room} {needed}"
+            );
+            // A room no warmer than outside, or water no warmer than the room, tells
+            // nothing.
+            assert_eq!(needed_supply(15.0, 18.0, 20.0, 0.0, heating), None);
+            assert_eq!(needed_supply(50.0, 5.0, 20.0, 5.0, heating), None);
+        }
+        // A floor gives off heat nearly in step with the water's excess, so a room too warm
+        // takes a larger share of the excess off than behind a radiator.
+        let radiator = needed_supply(50.0, 23.0, 21.0, 0.0, Heating::Radiator).unwrap();
+        let floor = needed_supply(50.0, 23.0, 21.0, 0.0, Heating::Underfloor).unwrap();
+        assert!(floor < radiator, "{floor} {radiator}");
     }
 
     #[test]

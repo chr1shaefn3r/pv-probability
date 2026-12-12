@@ -127,13 +127,24 @@ heated_area = 140   # optional: the rooms' areas added up otherwise
 total_area = 190    # all the floor, heated or not
 ```
 
-[`rooms.example.toml`](rooms.example.toml) is a complete one, matching the demo database,
-and [`hydronic-balancing`](../hydronic-balancing/README.md) reads the same file.
+A room heated from the floor rather than by radiators says so with `heating =
+"underfloor"`. Nothing here needs it, but
+[`hydronic-balancing`](../hydronic-balancing/README.md), which reads the same file, does:
+a floor settles more slowly and is set at its loop on the manifold.
+
+```toml
+rooms = [
+  { name = "Bathroom", sensor = "sensor.bathroom_temperature", heating = "underfloor" },
+]
+```
+
+[`rooms.example.toml`](rooms.example.toml) is a complete one, matching the demo database.
 Floors and rooms appear in the report in the file's order. Room names only have to be
 unique on their floor - a bathroom upstairs and one downstairs are fine - but a
 thermometer belongs to one room. Mistakes are named rather than guessed around: an
 unknown key, a floor without rooms, a room with both `sensor` and `sensors` or neither, a
-sensor listed twice, an area of nothing or less, and a sensor that is not a thermometer
+sensor listed twice, an area of nothing or less, a `heating` other than `radiator` or
+`underfloor`, and a sensor that is not a thermometer
 all stop the run with the room's name in the message - as does a house whose
 `total_area` is less than the floor it heats.
 

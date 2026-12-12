@@ -689,21 +689,27 @@ pub fn synthetic_room_celsius(setpoint: f64, outside: f64, rng: &mut Lcg) -> f64
     setpoint + drift + 0.4 * (rng.next_unit() - 0.5)
 }
 
+/// The rooms of the synthetic house heated from the floor, in [`ROOMS`] order: the
+/// kitchen and the bathroom, on a mixer circuit of their own; the rest have radiators on
+/// the boiler's direct circuit.
+pub const UNDERFLOOR: [bool; ROOMS.len()] = [false, true, false, false, true];
+
 /// One run of the synthetic house's hydronic balancing: the days every valve was open and
-/// the doors shut, the heating curve the boiler ran on, and how far each valve was opened.
+/// the doors shut, the heating curves the boiler ran on, and how far each valve was opened.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BalancingRun {
     /// The first day of the run, from 08:00 UTC: the morning the conditions were set up.
     pub first_day: &'static str,
     /// The last whole day of the run, or `None` for one still going at the end of the data.
     pub last_day: Option<&'static str>,
-    /// The heating curve's slope and level on the boiler, Viessmann's Neigung and Niveau.
-    pub neigung: f64,
-    pub niveau: f64,
+    /// The radiator circuit's curve on the boiler: Viessmann's Neigung and Niveau.
+    pub radiators: (f64, f64),
+    /// The floor heating's mixer circuit's curve: Neigung and Niveau.
+    pub floors: (f64, f64),
     /// The outside's daily mean over the run, in °C: the weather held steady for it.
     pub outside: f64,
-    /// How much of its radiator each room's valve lets through, in [`ROOMS`] order:
-    /// 1 fully open, 0.5 throttled to half the heat.
+    /// How much of its heating each room's valve or floor loop lets through, in [`ROOMS`]
+    /// order: 1 fully open, 0.5 throttled to half the heat.
     pub valves: [f64; ROOMS.len()],
 }
 
@@ -713,61 +719,69 @@ pub struct BalancingRun {
 pub const BALANCING: [BalancingRun; 5] = [
     BalancingRun {
         first_day: "2025-01-06",
-        last_day: Some("2025-01-10"),
-        neigung: 1.4,
-        niveau: 0.0,
+        last_day: Some("2025-01-12"),
+        radiators: (1.4, 0.0),
+        floors: (0.7, 0.0),
         outside: -0.5,
         valves: [1.0; ROOMS.len()],
     },
     BalancingRun {
-        first_day: "2025-01-13",
-        last_day: Some("2025-01-17"),
-        neigung: 1.4,
-        niveau: -4.0,
+        first_day: "2025-01-15",
+        last_day: Some("2025-01-21"),
+        radiators: (1.4, -4.0),
+        floors: (0.7, -2.0),
         outside: 0.0,
-        valves: [0.95, 0.93, 1.0, 0.89, 1.0],
+        valves: [0.97, 0.9, 1.0, 0.89, 1.0],
     },
     BalancingRun {
-        first_day: "2025-01-20",
-        last_day: Some("2025-01-24"),
-        neigung: 1.4,
-        niveau: -4.0,
+        first_day: "2025-01-24",
+        last_day: Some("2025-01-30"),
+        radiators: (1.4, -4.0),
+        floors: (0.7, -2.0),
         outside: -0.5,
-        valves: [0.89, 0.93, 1.0, 0.83, 1.0],
+        valves: [0.91, 0.9, 1.0, 0.84, 1.0],
     },
     BalancingRun {
-        first_day: "2025-02-10",
+        first_day: "2025-02-08",
         last_day: Some("2025-02-14"),
-        neigung: 1.4,
-        niveau: -4.0,
+        radiators: (1.4, -4.0),
+        floors: (0.7, -2.0),
         outside: 7.0,
-        valves: [0.89, 0.93, 1.0, 0.83, 1.0],
+        valves: [0.91, 0.9, 1.0, 0.84, 1.0],
     },
     BalancingRun {
-        first_day: "2025-02-27",
+        first_day: "2025-02-26",
         last_day: None,
-        neigung: 1.0,
-        niveau: 5.0,
+        radiators: (1.1, 2.0),
+        floors: (0.4, 4.0),
         outside: 3.0,
-        valves: [0.89, 0.93, 1.0, 0.62, 1.0],
+        valves: [0.91, 0.9, 1.0, 0.66, 1.0],
     },
 ];
 
-/// How the synthetic house's radiators suit its rooms, in [`ROOMS`] order: how far above
-/// its setpoint each room settles with its valve fully open on a heating curve of Neigung
-/// 1.2 and Niveau 0 at 0 °C outside, and the heat the household and the sun give it for
-/// free, as the kelvin it keeps the room above the outside on its own. The bedroom's
-/// radiator is far too big for it, the bathroom's a little small.
-const RADIATORS: [(f64, f64); ROOMS.len()] =
+/// How the synthetic house's heating suits its rooms, in [`ROOMS`] order: how far above
+/// its setpoint each room settles with its valve or loop fully open - a radiator on a
+/// heating curve of Neigung 1.2 and Niveau 0, a floor on one of 0.6 and 0, both at 0 °C
+/// outside - and the heat the household and the sun give it for free, as the kelvin it
+/// keeps the room above the outside on its own. The bedroom's radiator is far too big for
+/// it, the bathroom's floor a little small.
+const EMITTERS: [(f64, f64); ROOMS.len()] =
     [(1.0, 0.8), (0.6, 0.9), (-0.1, 0.8), (1.8, 0.7), (-0.3, 0.8)];
 
-/// A radiator's output grows with the water's excess over the room to this power.
-const RADIATOR_EXPONENT: f64 = 1.3;
-/// The radiators' mean water temperature below the boiler's supply, in kelvin.
-const WATER_BELOW_SUPPLY: f64 = 1.0;
+/// A radiator's output grows with the water's excess over the room to this power; a heated
+/// floor's to the second.
+const EXPONENTS: (f64, f64) = (1.3, 1.1);
+/// The heating's mean water temperature below its circuit's supply, in kelvin: a radiator's
+/// and a floor's, which runs a wider spread for its size.
+const WATER_BELOW_SUPPLY: (f64, f64) = (1.0, 2.5);
 /// How long a room takes to close all but a third of the way to where it settles, in
-/// hours: a masonry house.
-const ROOM_TIME_CONSTANT: f64 = 20.0;
+/// hours: behind a radiator in a masonry house, and on a floor whose screed holds the heat.
+const ROOM_TIME_CONSTANTS: (f64, f64) = (20.0, 40.0);
+
+/// A radiator's figure or a floor's, for room `index`.
+fn by_heating(index: usize, (radiator, floor): (f64, f64)) -> f64 {
+    if UNDERFLOOR[index] { floor } else { radiator }
+}
 
 /// The supply temperature a Viessmann Vitotronic's heating curve asks for, in °C, from
 /// its slope (Neigung), its level (Niveau), the normal room temperature set on it
@@ -777,10 +791,10 @@ pub fn vitotronic_supply(neigung: f64, niveau: f64, raumsoll: f64, outside: f64)
     raumsoll + niveau - neigung * dar * (1.4347 + 0.021 * dar + 247.9e-6 * dar * dar)
 }
 
-/// The temperature a room settles at: where its radiator, `ratio` times the water's excess
-/// over the room to the radiator exponent, gives off what the room loses to the outside
-/// beyond what `gains` cover.
-fn settled_room(ratio: f64, gains: f64, water: f64, outside: f64) -> f64 {
+/// The temperature a room settles at: where its heating, `ratio` times the water's excess
+/// over the room to `exponent`, gives off what the room loses to the outside beyond what
+/// `gains` cover.
+fn settled_room(ratio: f64, exponent: f64, gains: f64, water: f64, outside: f64) -> f64 {
     let floor = outside + gains;
     if water <= floor {
         return floor;
@@ -788,7 +802,7 @@ fn settled_room(ratio: f64, gains: f64, water: f64, outside: f64) -> f64 {
     let (mut low, mut high) = (floor, water);
     for _ in 0..60 {
         let room = (low + high) / 2.0;
-        let given = ratio * (water - room).powf(RADIATOR_EXPONENT);
+        let given = ratio * (water - room).powf(exponent);
         if given > room - floor {
             low = room;
         } else {
@@ -798,25 +812,31 @@ fn settled_room(ratio: f64, gains: f64, water: f64, outside: f64) -> f64 {
     (low + high) / 2.0
 }
 
-/// Each room's radiator against its losses, from [`RADIATORS`].
-fn radiator_ratios() -> [f64; ROOMS.len()] {
-    let water = vitotronic_supply(1.2, 0.0, 20.0, 0.0) - WATER_BELOW_SUPPLY;
+/// The water each room's heating sees at `outside`, on curves `radiators` and `floors`.
+fn water(index: usize, radiators: (f64, f64), floors: (f64, f64), outside: f64) -> f64 {
+    let (neigung, niveau) = if UNDERFLOOR[index] { floors } else { radiators };
+    vitotronic_supply(neigung, niveau, 20.0, outside) - by_heating(index, WATER_BELOW_SUPPLY)
+}
+
+/// Each room's heating against its losses, from [`EMITTERS`].
+fn emitter_ratios() -> [f64; ROOMS.len()] {
     std::array::from_fn(|index| {
-        let (above, gains) = RADIATORS[index];
+        let (above, gains) = EMITTERS[index];
         let room = ROOMS[index].3 + above;
-        (room - gains) / (water - room).powf(RADIATOR_EXPONENT)
+        let water = water(index, (1.2, 0.0), (0.6, 0.0), 0.0);
+        (room - gains) / (water - room).powf(by_heating(index, EXPONENTS))
     })
 }
 
 /// Where every room settles during `run`, with the outside at `outside`.
 pub fn balancing_rooms(run: &BalancingRun, outside: f64) -> [f64; ROOMS.len()] {
-    let water = vitotronic_supply(run.neigung, run.niveau, 20.0, outside) - WATER_BELOW_SUPPLY;
-    let ratios = radiator_ratios();
+    let ratios = emitter_ratios();
     std::array::from_fn(|index| {
         settled_room(
             ratios[index] * run.valves[index],
-            RADIATORS[index].1,
-            water,
+            by_heating(index, EXPONENTS),
+            EMITTERS[index].1,
+            water(index, run.radiators, run.floors, outside),
             outside,
         )
     })
@@ -845,7 +865,8 @@ fn balancing_windows(end_ts: i64) -> Vec<(i64, i64, BalancingRun)> {
 /// Days that fall in the [`BALANCING`] runs of January and February 2025 are the house
 /// with every valve open: the weather holds steady at the run's outside temperature, and
 /// each room moves from where it was towards where its radiator and the heating curve
-/// settle it, a third of the way left every [`ROOM_TIME_CONSTANT`] hours. Nothing before
+/// settle it, a third of the way left every [`ROOM_TIME_CONSTANTS`] hours - more slowly
+/// on a heated floor. Nothing before
 /// 2025 changes for them.
 pub fn insert_synthetic_temperatures(
     conn: &Connection,
@@ -869,7 +890,8 @@ pub fn insert_synthetic_temperatures(
     let windows = balancing_windows(start_ts + days * 86_400);
     // Where each room is, for a run to move it on from.
     let mut rooms: Vec<f64> = room_ids.iter().map(|(_, setpoint)| *setpoint).collect();
-    let keep = (-1.0 / ROOM_TIME_CONSTANT).exp();
+    let keep: [f64; ROOMS.len()] =
+        std::array::from_fn(|index| (-1.0 / by_heating(index, ROOM_TIME_CONSTANTS)).exp());
     conn.execute_batch("BEGIN").expect("begin transaction");
     for day in 0..days {
         weather = 0.75 * weather + 5.0 * (weather_rng.next_unit() - 0.5);
@@ -912,7 +934,8 @@ pub fn insert_synthetic_temperatures(
             for (index, (metadata_id, setpoint)) in room_ids.iter().enumerate() {
                 let room = match settled {
                     Some(settled) => {
-                        rooms[index] = settled[index] + (rooms[index] - settled[index]) * keep;
+                        rooms[index] =
+                            settled[index] + (rooms[index] - settled[index]) * keep[index];
                         rooms[index] + 0.4 * (room_rng.next_unit() - 0.5)
                     }
                     None => {
@@ -1138,46 +1161,55 @@ mod tests {
     }
 
     #[test]
-    fn a_balancing_run_settles_the_rooms_where_their_radiators_put_them() {
-        // Every valve open on Neigung 1.2, Niveau 0 at 0 °C: each room as RADIATORS says.
+    fn a_balancing_run_settles_the_rooms_where_their_heating_puts_them() {
+        // Every valve and loop open, the radiators on Neigung 1.2 and the floors on 0.6, both
+        // at Niveau 0 and 0 °C: each room as EMITTERS says.
         let open = BalancingRun {
             first_day: "2025-01-06",
             last_day: None,
-            neigung: 1.2,
-            niveau: 0.0,
+            radiators: (1.2, 0.0),
+            floors: (0.6, 0.0),
             outside: 0.0,
             valves: [1.0; ROOMS.len()],
         };
         let rooms = balancing_rooms(&open, 0.0);
         for (index, room) in rooms.iter().enumerate() {
             assert!(
-                (room - ROOMS[index].3 - RADIATORS[index].0).abs() < 1e-6,
+                (room - ROOMS[index].3 - EMITTERS[index].0).abs() < 1e-6,
                 "{index}"
             );
         }
-        // A lower curve cools every room, a throttled valve only its own.
+        // A lower radiator curve cools the radiator rooms and leaves the floors alone; a
+        // throttled valve cools only its own room.
         let lower = balancing_rooms(
             &BalancingRun {
-                niveau: -3.0,
+                radiators: (1.2, -3.0),
                 ..open
             },
             0.0,
         );
-        assert!(lower.iter().zip(&rooms).all(|(lower, room)| lower < room));
+        for index in 0..ROOMS.len() {
+            if UNDERFLOOR[index] {
+                assert_eq!(lower[index], rooms[index], "{index}");
+            } else {
+                assert!(lower[index] < rooms[index], "{index}");
+            }
+        }
         let mut valves = [1.0; ROOMS.len()];
         valves[3] = 0.7;
         let throttled = balancing_rooms(&BalancingRun { valves, ..open }, 0.0);
         assert!(throttled[3] < rooms[3] - 0.5);
         assert_eq!(throttled[0], rooms[0]);
 
-        // In the database, the last day of the first run is close to where it settles.
+        // In the database, the last day of the first run is close to where it settles: the
+        // radiator rooms closer than the floors, which follow more slowly.
         let conn =
             synthetic_temperature_database("2024-12-01 00:00:00", 90, 0xC0FFEE, &Outages::none());
         let day_mean = |entity: &str| -> f64 {
             conn.query_row(
                 "SELECT AVG(mean) FROM statistics s JOIN statistics_meta m ON m.id = s.metadata_id \
                  WHERE m.statistic_id = ?1 AND s.start_ts >= ?2 AND s.start_ts < ?3",
-                rusqlite::params![entity, ts("2025-01-10 00:00:00"), ts("2025-01-11 00:00:00")],
+                rusqlite::params![entity, ts("2025-01-12 00:00:00"), ts("2025-01-13 00:00:00")],
                 |row| row.get(0),
             )
             .unwrap()

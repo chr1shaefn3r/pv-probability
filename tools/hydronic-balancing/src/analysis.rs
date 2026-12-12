@@ -15,6 +15,11 @@
 //! put its coldest room on target - lies on the curve the house wants, as long as that
 //! room is the one the curve is set for: the reference room, coldest with every valve open
 //! in the first run. Two runs far enough apart outside give its slope as well as its level.
+//!
+//! Each heating circuit has a curve of its own, so each is read on its own: its reference
+//! room, its spread, its level. A circuit heating radiators and floors alike - a floor fed
+//! through a return temperature limiter, say - is set for its radiators: its reference is
+//! the coldest radiator room, and a floor loop is opened or throttled to match.
 
 use std::collections::HashMap;
 
@@ -22,12 +27,16 @@ use chrono::{Datelike, NaiveDate};
 
 use ha_recorder::timeutil::{DayNumber, day_to_date};
 use ha_rooms::daily::DayMean;
+use ha_rooms::rooms::Heating;
 
 use crate::curve::{self, Heizkurve};
-use crate::runs::Run;
+use crate::runs::{Circuit, Run, Runs};
 
 /// A run counts as settled over this many whole days at least, that agree.
 pub const MIN_SETTLED_DAYS: usize = 2;
+/// With a room heated from the floor, over this many: the screed holds days of heat, so
+/// the room drifts on slowly - a little each day - long after a radiator's has settled.
+pub const MIN_SETTLED_DAYS_UNDERFLOOR: usize = 3;
 /// The outside's daily means may lie this far apart over a run, in kelvin, before the
 /// rooms' figures are worth less: a house follows the weather a day or more behind.
 pub const STEADY_OUTSIDE: f64 = 3.0;
@@ -68,8 +77,9 @@ pub enum Status {
     NotRecorded,
     /// Fewer whole days than a settled run needs.
     TooShort,
-    /// The rooms were still moving: the rooms that moved further than the band between its
-    /// last two days, and by how much, the most first.
+    /// The rooms were still moving: the rooms whose daily means over the run's last days -
+    /// as many as it is read over - lay further apart than the band, and how far they moved
+    /// from the first of those days to the last, the most first.
     Settling { moved: Vec<(usize, f64)> },
     /// The rooms had settled from `days[from]` on.
     Settled { from: usize },
@@ -85,27 +95,49 @@ pub struct Settled {
     /// Every room's mean over them, in the rooms file's order; `None` for a room not
     /// recorded in the run.
     pub rooms: Vec<Option<RoomResult>>,
-    /// The room coldest against its target: the one the curve has to reach.
-    pub coldest: usize,
-    /// How far the warmest room against its target settled above the coldest, in K.
-    pub spread: f64,
-    /// The rooms more than the tolerance above the coldest, the furthest first.
-    pub throttle: Vec<usize>,
-    /// What the heating curve should do.
-    pub curve: CurveChange,
-    /// The supply the run's curve gave at its outside temperature, in °C.
-    pub supply: f64,
-    /// The supply that would have put the coldest room on its target, in °C.
-    pub needed: f64,
-    /// How far the coldest room sits below the next coldest against their targets, when
-    /// that is [`FAR_BELOW`] or more.
-    pub far_below: Option<f64>,
+    /// What every heating circuit's rooms say, in the circuits' order; `None` for a
+    /// circuit none of whose rooms was recorded in the run.
+    pub circuits: Vec<Option<CircuitReading>>,
 }
 
 impl Settled {
-    /// Whether every room settled within the tolerance of the coldest.
+    /// Whether every circuit's rooms settled within the tolerance of its reference room.
     pub fn balanced(&self) -> bool {
-        self.throttle.is_empty()
+        self.circuits.iter().flatten().all(CircuitReading::balanced)
+    }
+}
+
+/// What one heating circuit's rooms say over a run's settled days.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CircuitReading {
+    /// The room the curve has to reach: the coldest against its target - of the circuit's
+    /// radiator rooms, where it heats floors too.
+    pub reference: usize,
+    /// Whether the circuit heats radiators and floors alike, so the reference is the
+    /// coldest radiator room.
+    pub mixed: bool,
+    /// How far apart its rooms settled against their targets, in K.
+    pub spread: f64,
+    /// The rooms more than the tolerance above the reference, the furthest first.
+    pub throttle: Vec<usize>,
+    /// The floors on a circuit with radiators more than the tolerance below the reference,
+    /// the furthest first: their loops are opened further, rather than the curve raised.
+    pub open: Vec<usize>,
+    /// What its heating curve should do.
+    pub curve: CurveChange,
+    /// The supply its curve gave at the run's outside temperature, in °C.
+    pub supply: f64,
+    /// The supply that would have put the reference room on its target, in °C.
+    pub needed: f64,
+    /// How far the reference room sits below the next coldest that could have been it,
+    /// against their targets, when that is [`FAR_BELOW`] or more.
+    pub far_below: Option<f64>,
+}
+
+impl CircuitReading {
+    /// Whether every room settled within the tolerance of the reference.
+    pub fn balanced(&self) -> bool {
+        self.throttle.is_empty() && self.open.is_empty()
     }
 }
 
@@ -116,8 +148,12 @@ pub struct RoomResult {
     pub temperature: f64,
     /// Its mean less its target, in K.
     pub deviation: f64,
-    /// How far above the coldest room it settled, against their targets, in K.
-    pub above_coldest: f64,
+    /// How far above its circuit's reference room it settled, against their targets, in K:
+    /// below it, for a floor on a circuit with radiators, less than nothing.
+    pub above_reference: f64,
+    /// The supply its circuit would have had to give to put it on its target, its valve as
+    /// it was, in °C.
+    pub needed: f64,
 }
 
 /// What the heating curve should do after a run.
@@ -150,16 +186,21 @@ pub struct RunResult {
     pub record_ends: Option<NaiveDate>,
     /// How far apart the outside's daily means lay over the run, in K.
     pub outside_range: Option<f64>,
+    /// How many whole days that agree it is read over at least: more with a room heated
+    /// from the floor.
+    pub min_days: usize,
     pub status: Status,
     pub settled: Option<Settled>,
 }
 
 /// Read every run.
 ///
-/// `outside` and `rooms` are daily means, the rooms in the rooms file's order; a day only
-/// counts where the outside and every room recorded in the run covered enough of it.
+/// `heating` is how every room is heated, and `outside` and `rooms` are daily means, the
+/// rooms in the rooms file's order; a day only counts where the outside and every room
+/// recorded in the run covered enough of it.
 pub fn analyse(
-    runs: &[Run],
+    runs: &Runs,
+    heating: &[Heating],
     outside: &[DayMean],
     rooms: &[Vec<DayMean>],
     settings: Settings,
@@ -178,13 +219,35 @@ pub fn analyse(
         .max()
         .and_then(|day| day_to_date(*day));
 
-    runs.iter()
-        .map(|run| analyse_run(run, &outside_by_day, &rooms_by_day, record_end, settings))
+    let house = House {
+        circuits: &runs.circuits,
+        heating,
+    };
+    runs.runs
+        .iter()
+        .map(|run| {
+            analyse_run(
+                run,
+                house,
+                &outside_by_day,
+                &rooms_by_day,
+                record_end,
+                settings,
+            )
+        })
         .collect()
+}
+
+/// What the house is, as far as reading a run goes.
+#[derive(Clone, Copy)]
+struct House<'a> {
+    circuits: &'a [Circuit],
+    heating: &'a [Heating],
 }
 
 fn analyse_run(
     run: &Run,
+    house: House<'_>,
     outside: &HashMap<DayNumber, f64>,
     rooms: &[HashMap<DayNumber, f64>],
     record_end: Option<NaiveDate>,
@@ -240,9 +303,16 @@ fn analyse_run(
     }
 
     let outside_range = range(days.iter().map(|day| day.outside));
-    let status = status(&days, settings.settled_within);
+    let floors =
+        (0..rooms.len()).any(|room| present[room] && house.heating[room] == Heating::Underfloor);
+    let min_days = if floors {
+        MIN_SETTLED_DAYS_UNDERFLOOR
+    } else {
+        MIN_SETTLED_DAYS
+    };
+    let status = status(&days, settings.settled_within, min_days);
     let settled = match status {
-        Status::Settled { from } => settle(run, &days[from..], settings),
+        Status::Settled { from } => settle(run, house, &days[from..], settings),
         _ => None,
     };
     RunResult {
@@ -252,6 +322,7 @@ fn analyse_run(
         unrecorded,
         record_ends,
         outside_range,
+        min_days,
         status,
         settled,
     }
@@ -268,13 +339,13 @@ fn range(values: impl Iterator<Item = f64>) -> Option<f64> {
 }
 
 /// Whether the rooms had settled, and from which day: the earliest day from which every
-/// room's daily means stay within `band` up to the run's last, over
-/// [`MIN_SETTLED_DAYS`] days at least.
-fn status(days: &[Day], band: f64) -> Status {
+/// room's daily means stay within `band` up to the run's last, over `min_days` days at
+/// least.
+fn status(days: &[Day], band: f64, min_days: usize) -> Status {
     if days.is_empty() {
         return Status::NotRecorded;
     }
-    if days.len() < MIN_SETTLED_DAYS {
+    if days.len() < min_days {
         return Status::TooShort;
     }
     let rooms = days[0].rooms.len();
@@ -286,20 +357,23 @@ fn status(days: &[Day], band: f64) -> Status {
             })
         })
     };
-    if let Some(from) = (0..=days.len() - MIN_SETTLED_DAYS).find(|from| agree(&days[*from..])) {
+    if let Some(from) = (0..=days.len() - min_days).find(|from| agree(&days[*from..])) {
         return Status::Settled { from };
     }
-    let (last, before) = (&days[days.len() - 1], &days[days.len() - 2]);
+    let tail = &days[days.len() - min_days..];
     let mut moved: Vec<(usize, f64)> = (0..rooms)
-        .filter_map(|room| Some((room, last.rooms[room]? - before.rooms[room]?)))
-        .filter(|(_, moved)| moved.abs() > band)
+        .filter(|room| {
+            range(tail.iter().filter_map(|day| day.rooms[*room]))
+                .is_some_and(|width| width > band + 1e-9)
+        })
+        .filter_map(|room| Some((room, tail.last()?.rooms[room]? - tail.first()?.rooms[room]?)))
         .collect();
     moved.sort_by(|left, right| right.1.abs().total_cmp(&left.1.abs()));
     Status::Settling { moved }
 }
 
 /// What the settled days of a run say.
-fn settle(run: &Run, days: &[Day], settings: Settings) -> Option<Settled> {
+fn settle(run: &Run, house: House<'_>, days: &[Day], settings: Settings) -> Option<Settled> {
     let count = days.len() as f64;
     let outside = days.iter().map(|day| day.outside).sum::<f64>() / count;
     let rooms = days.first()?.rooms.len();
@@ -310,61 +384,140 @@ fn settle(run: &Run, days: &[Day], settings: Settings) -> Option<Settled> {
                 .then(|| means.iter().sum::<f64>() / means.len() as f64 - run.targets[room])
         })
         .collect();
-    let (coldest, lowest) = deviations
+    let mut above = vec![0.0; rooms];
+    let mut needed = vec![0.0; rooms];
+    let circuits: Vec<Option<CircuitReading>> = house
+        .circuits
         .iter()
-        .enumerate()
-        .filter_map(|(room, deviation)| Some((room, (*deviation)?)))
-        .min_by(|left, right| left.1.total_cmp(&right.1))?;
-
-    let results: Vec<Option<RoomResult>> = deviations
+        .zip(&run.heizkurven)
+        .map(|(circuit, heizkurve)| {
+            let reading = read_circuit(
+                circuit,
+                *heizkurve,
+                house.heating,
+                &deviations,
+                &run.targets,
+                outside,
+                settings,
+            )?;
+            let lowest = deviations[reading.reference]?;
+            for room in &circuit.rooms {
+                if let Some(deviation) = deviations[*room] {
+                    above[*room] = deviation - lowest;
+                    needed[*room] = needed_supply(
+                        *heizkurve,
+                        reading.supply,
+                        deviation,
+                        run.targets[*room],
+                        outside,
+                        house.heating[*room],
+                    );
+                }
+            }
+            Some(reading)
+        })
+        .collect();
+    if circuits.iter().all(Option::is_none) {
+        return None;
+    }
+    let results = deviations
         .iter()
         .enumerate()
         .map(|(room, deviation)| {
             deviation.map(|deviation| RoomResult {
                 temperature: deviation + run.targets[room],
                 deviation,
-                above_coldest: deviation - lowest,
+                above_reference: above[room],
+                needed: needed[room],
             })
         })
         .collect();
-    let spread = results
-        .iter()
-        .flatten()
-        .map(|room| room.above_coldest)
-        .fold(0.0, f64::max);
-    let mut throttle: Vec<usize> = (0..rooms)
-        .filter(|room| {
-            results[*room].is_some_and(|result| result.above_coldest > settings.tolerance)
-        })
-        .collect();
-    throttle.sort_by(|left, right| {
-        let above = |room: &usize| results[*room].map_or(0.0, |result| result.above_coldest);
-        above(right).total_cmp(&above(left))
-    });
-    let next = results
-        .iter()
-        .enumerate()
-        .filter(|(room, _)| *room != coldest)
-        .filter_map(|(_, result)| result.map(|result| result.above_coldest))
-        .fold(f64::INFINITY, f64::min);
-    let far_below = (next.is_finite() && next >= FAR_BELOW).then_some(next);
-
-    let heizkurve = run.heizkurve;
-    let supply = heizkurve.supply(outside);
-    let target = run.targets[coldest];
-    // What the coldest room needed, from how its radiator settles it; where that cannot
-    // tell - a room no warmer than outside - from what a kelvin of Raumsoll moves.
-    let niveau = curve::needed_supply(supply, target + lowest, target, outside).map_or_else(
-        || heizkurve.niveau_change(-lowest, outside),
-        |needed| needed - supply,
-    );
     Some(Settled {
         days: days.len(),
         outside,
         rooms: results,
-        coldest,
-        spread,
+        circuits,
+    })
+}
+
+/// What one circuit's rooms say, or `None` where none of them was recorded.
+fn read_circuit(
+    circuit: &Circuit,
+    heizkurve: Heizkurve,
+    heating: &[Heating],
+    deviations: &[Option<f64>],
+    targets: &[f64],
+    outside: f64,
+    settings: Settings,
+) -> Option<CircuitReading> {
+    let recorded: Vec<(usize, f64)> = circuit
+        .rooms
+        .iter()
+        .filter_map(|room| Some((*room, deviations[*room]?)))
+        .collect();
+    let radiators: Vec<(usize, f64)> = recorded
+        .iter()
+        .copied()
+        .filter(|(room, _)| heating[*room] == Heating::Radiator)
+        .collect();
+    // The curve follows the radiators where the circuit has any: a floor on it is set at
+    // its own loop.
+    let mixed = !radiators.is_empty() && radiators.len() < recorded.len();
+    let eligible = if radiators.is_empty() {
+        &recorded
+    } else {
+        &radiators
+    };
+    let (reference, lowest) = eligible
+        .iter()
+        .copied()
+        .min_by(|left, right| left.1.total_cmp(&right.1))?;
+
+    let (low, high) = recorded
+        .iter()
+        .fold((lowest, lowest), |(low, high), (_, deviation)| {
+            (low.min(*deviation), high.max(*deviation))
+        });
+    let furthest = |rooms: &mut Vec<usize>| {
+        rooms.sort_by(|left, right| {
+            let away = |room: &usize| (deviations[*room].unwrap_or(lowest) - lowest).abs();
+            away(right).total_cmp(&away(left))
+        });
+    };
+    let mut throttle: Vec<usize> = recorded
+        .iter()
+        .filter(|(_, deviation)| deviation - lowest > settings.tolerance)
+        .map(|(room, _)| *room)
+        .collect();
+    furthest(&mut throttle);
+    let mut open: Vec<usize> = recorded
+        .iter()
+        .filter(|(_, deviation)| lowest - deviation > settings.tolerance)
+        .map(|(room, _)| *room)
+        .collect();
+    furthest(&mut open);
+    let next = eligible
+        .iter()
+        .filter(|(room, _)| *room != reference)
+        .map(|(_, deviation)| deviation - lowest)
+        .fold(f64::INFINITY, f64::min);
+    let far_below = (next.is_finite() && next >= FAR_BELOW).then_some(next);
+
+    let supply = heizkurve.supply(outside);
+    let niveau = needed_supply(
+        heizkurve,
+        supply,
+        lowest,
+        targets[reference],
+        outside,
+        heating[reference],
+    ) - supply;
+    Some(CircuitReading {
+        reference,
+        mixed,
+        spread: high - low,
         throttle,
+        open,
         curve: CurveChange {
             rooms: -lowest,
             niveau,
@@ -375,6 +528,21 @@ fn settle(run: &Run, days: &[Day], settings: Settings) -> Option<Settled> {
         needed: supply + niveau,
         far_below,
     })
+}
+
+/// The supply that would have put a room `deviation` off its `target` on it, given that
+/// the curve gave `supply`: from how its heating settles it, or where that cannot tell - a
+/// room no warmer than outside - from what a kelvin of Raumsoll moves.
+fn needed_supply(
+    heizkurve: Heizkurve,
+    supply: f64,
+    deviation: f64,
+    target: f64,
+    outside: f64,
+    heating: Heating,
+) -> f64 {
+    curve::needed_supply(supply, target + deviation, target, outside, heating)
+        .unwrap_or_else(|| supply + heizkurve.niveau_change(-deviation, outside))
 }
 
 /// What one settled run needed from the curve.
@@ -388,11 +556,15 @@ pub struct Point {
     pub outside: f64,
     /// The supply its curve gave, in °C.
     pub supply: f64,
-    /// The supply that would have put its coldest room on target, in °C.
+    /// The supply that would have put the reference room on its target, in °C - or, were
+    /// it not recorded in the run, the run's coldest room.
     pub needed: f64,
-    /// Its coldest room against its target.
+    /// Its coldest room against its target, of those the curve could be set for.
     pub coldest: usize,
-    /// Whether that is the reference room, so the curve can be read from it.
+    /// How far the reference room settled above that one, against their targets, in K.
+    pub above_coldest: f64,
+    /// Whether the reference room was recorded in the run, so the curve can be read from
+    /// it.
     pub used: bool,
 }
 
@@ -418,9 +590,11 @@ pub enum Suggestion {
     },
 }
 
-/// The heating curve as the runs read it.
+/// One circuit's heating curve as the runs read it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurveReading {
+    /// The circuit, by its place in the runs file's order.
+    pub circuit: usize,
     /// The curve set now: the latest run's.
     pub now: Heizkurve,
     /// The run it is set in.
@@ -433,30 +607,45 @@ pub struct CurveReading {
     pub suggestion: Suggestion,
 }
 
-/// Read the curve the house wants from every settled run whose coldest room is the
-/// reference room.
+/// Read every circuit's curve, in the circuits' order.
+pub fn read_curves(results: &[RunResult], circuits: usize) -> Vec<CurveReading> {
+    (0..circuits)
+        .filter_map(|circuit| read_curve(results, circuit))
+        .collect()
+}
+
+/// Read the curve `circuit` wants from what its reference room needed in every settled
+/// run.
 ///
-/// Balanced or not, such a run says what the reference room needed with its valve open.
-/// A run whose coldest room is another one is left out: that room's valve was most likely
-/// throttled too far, and what it needed says nothing about the curve.
-pub fn read_curve(results: &[RunResult]) -> Option<CurveReading> {
+/// Balanced or not, a run says what the reference room needed with its valve open, which
+/// it keeps all through the balancing. Another room settling colder - a valve throttled a
+/// little too far, or a mild run moving the rooms apart - changes nothing about that; the
+/// report names it. Only a run without the reference room on record is left out.
+pub fn read_curve(results: &[RunResult], circuit: usize) -> Option<CurveReading> {
     let latest = results.last()?;
-    let now = latest.run.heizkurve;
+    let now = latest.run.heizkurven[circuit];
+    let reading = |result: &RunResult| -> Option<CircuitReading> {
+        result.settled.as_ref()?.circuits[circuit].clone()
+    };
     let reference = results
         .iter()
-        .find_map(|result| result.settled.as_ref().map(|settled| settled.coldest));
+        .find_map(|result| reading(result).map(|reading| reading.reference));
     let points: Vec<Point> = results
         .iter()
         .filter_map(|result| {
             let settled = result.settled.as_ref()?;
+            let reading = reading(result)?;
+            let own =
+                reference.and_then(|reference| settled.rooms.get(reference).copied().flatten());
             Some(Point {
                 run: result.run.number,
-                heizkurve: result.run.heizkurve,
+                heizkurve: result.run.heizkurven[circuit],
                 outside: settled.outside,
-                supply: settled.supply,
-                needed: settled.needed,
-                coldest: settled.coldest,
-                used: Some(settled.coldest) == reference,
+                supply: reading.supply,
+                needed: own.map_or(reading.needed, |room| room.needed),
+                coldest: reading.reference,
+                above_coldest: own.map_or(0.0, |room| room.above_reference),
+                used: own.is_some(),
             })
         })
         .collect();
@@ -504,6 +693,7 @@ pub fn read_curve(results: &[RunResult]) -> Option<CurveReading> {
         }
     };
     Some(CurveReading {
+        circuit,
         now,
         now_run: latest.run.number,
         reference,
@@ -521,20 +711,42 @@ mod tests {
         NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap()
     }
 
+    fn curve(neigung: f64, niveau: f64) -> Heizkurve {
+        Heizkurve {
+            neigung,
+            niveau,
+            raumsoll: DEFAULT_RAUMSOLL,
+        }
+    }
+
+    /// A run on one circuit, on Neigung 1.4 and Niveau 0.
     fn run(number: usize, first: &str, last: Option<&str>, targets: &[f64]) -> Run {
         Run {
             number,
             first_day: date(first),
             last_day: last.map(date),
-            heizkurve: Heizkurve {
-                neigung: 1.4,
-                niveau: 0.0,
-                raumsoll: DEFAULT_RAUMSOLL,
-            },
-            raumsoll_given: false,
+            heizkurven: vec![curve(1.4, 0.0)],
+            raumsoll_given: vec![false],
             targets: targets.to_vec(),
             comment: String::new(),
         }
+    }
+
+    /// The runs, on one circuit heating every room.
+    fn one_circuit(runs: Vec<Run>) -> Runs {
+        Runs {
+            circuits: vec![Circuit {
+                name: "Heating circuit".to_string(),
+                rooms: (0..runs[0].targets.len()).collect(),
+            }],
+            runs,
+        }
+    }
+
+    /// Read runs on one circuit of radiators.
+    fn radiators(runs: Vec<Run>, outside: &[DayMean], rooms: &[Vec<DayMean>]) -> Vec<RunResult> {
+        let heating = vec![Heating::Radiator; rooms.len()];
+        analyse(&one_circuit(runs), &heating, outside, rooms, SETTINGS)
     }
 
     /// Whole days from `first` on, one mean per day.
@@ -557,6 +769,10 @@ mod tests {
         min_coverage: 0.9,
     };
 
+    fn only(settled: &Settled) -> &CircuitReading {
+        settled.circuits[0].as_ref().unwrap()
+    }
+
     #[test]
     fn a_run_is_read_over_its_last_days_that_agree() {
         // The living room warms over two days and settles; the bedroom is there from the
@@ -564,14 +780,14 @@ mod tests {
         let outside = days("2025-01-06", &[0.0, -0.5, 0.2, 0.1, -0.2]);
         let living = days("2025-01-06", &[21.5, 22.6, 23.0, 23.1, 23.0]);
         let bedroom = days("2025-01-06", &[19.0, 19.1, 19.0, 19.0, 19.1]);
-        let results = analyse(
-            &[run(1, "2025-01-06", Some("2025-01-10"), &[21.0, 18.0])],
+        let results = radiators(
+            vec![run(1, "2025-01-06", Some("2025-01-10"), &[21.0, 18.0])],
             &outside,
             &[living, bedroom],
-            SETTINGS,
         );
         let result = &results[0];
         assert_eq!(result.days.len(), 5);
+        assert_eq!(result.min_days, MIN_SETTLED_DAYS);
         assert_eq!(result.status, Status::Settled { from: 2 });
         let settled = result.settled.as_ref().unwrap();
         assert_eq!(settled.days, 3);
@@ -579,17 +795,21 @@ mod tests {
         let living = settled.rooms[0].unwrap();
         assert!((living.temperature - 23.033_333).abs() < 1e-5);
         assert!((living.deviation - 2.033_333).abs() < 1e-5);
+        assert!((living.above_reference - 1.0).abs() < 1e-5);
         // The bedroom is coldest against its target, the living room a kelvin above it.
-        assert_eq!(settled.coldest, 1);
-        assert!((settled.spread - (2.033_333 - 1.033_333)).abs() < 1e-5);
-        assert_eq!(settled.throttle, [0]);
+        let circuit = only(settled);
+        assert_eq!(circuit.reference, 1);
+        assert!(!circuit.mixed);
+        assert!((circuit.spread - 1.0).abs() < 1e-5);
+        assert_eq!(circuit.throttle, [0]);
+        assert!(circuit.open.is_empty());
         assert!(!settled.balanced());
         // Even the coldest room is a kelvin over: the curve comes down for it.
-        assert!(!settled.curve.fits);
-        assert!((settled.curve.rooms + 1.033_333).abs() < 1e-5);
-        assert!(settled.curve.niveau < -2.0, "{}", settled.curve.niveau);
-        assert!((settled.needed - settled.supply - settled.curve.niveau).abs() < 1e-9);
-        assert_eq!(settled.far_below, None);
+        assert!(!circuit.curve.fits);
+        assert!((circuit.curve.rooms + 1.033_333).abs() < 1e-5);
+        assert!(circuit.curve.niveau < -2.0, "{}", circuit.curve.niveau);
+        assert!((circuit.needed - circuit.supply - circuit.curve.niveau).abs() < 1e-9);
+        assert_eq!(circuit.far_below, None);
     }
 
     #[test]
@@ -597,11 +817,10 @@ mod tests {
         let outside = days("2025-01-06", &[0.0, 0.0, 0.0]);
         let living = days("2025-01-06", &[21.0, 22.0, 22.9]);
         let bedroom = days("2025-01-06", &[19.0, 19.1, 19.0]);
-        let result = &analyse(
-            &[run(1, "2025-01-06", None, &[21.0, 18.0])],
+        let result = &radiators(
+            vec![run(1, "2025-01-06", None, &[21.0, 18.0])],
             &outside,
             &[living, bedroom],
-            SETTINGS,
         )[0];
         match &result.status {
             Status::Settling { moved } => {
@@ -619,14 +838,13 @@ mod tests {
     fn a_short_or_unrecorded_run_says_so() {
         let outside = days("2025-01-06", &[0.0, 0.0]);
         let living = days("2025-01-06", &[21.0, 21.0]);
-        let results = analyse(
-            &[
+        let results = radiators(
+            vec![
                 run(1, "2025-01-06", Some("2025-01-06"), &[21.0]),
                 run(2, "2025-02-01", Some("2025-02-03"), &[21.0]),
             ],
             &outside,
             std::slice::from_ref(&living),
-            SETTINGS,
         );
         assert_eq!(results[0].status, Status::TooShort);
         assert_eq!(results[1].status, Status::NotRecorded);
@@ -642,27 +860,26 @@ mod tests {
         let outside = days("2025-01-06", &[0.0, 0.0, 0.0, 0.0]);
         let mut living = days("2025-01-06", &[21.0, 21.0, 21.0, 21.0]);
         living[1].covered_seconds = 3_600.0;
-        let result = &analyse(
-            &[run(1, "2025-01-06", Some("2025-01-09"), &[21.0, 18.0])],
+        let result = &radiators(
+            vec![run(1, "2025-01-06", Some("2025-01-09"), &[21.0, 18.0])],
             &outside,
             &[living, Vec::new()],
-            SETTINGS,
         )[0];
         assert_eq!(result.missed, [date("2025-01-07")]);
         assert_eq!(result.days.len(), 3);
         assert_eq!(result.unrecorded, [1]);
         let settled = result.settled.as_ref().unwrap();
         assert_eq!(settled.rooms[1], None);
-        assert_eq!(settled.coldest, 0);
+        assert_eq!(only(settled).reference, 0);
         assert!(settled.balanced());
-        assert!(settled.curve.fits);
+        assert!(only(settled).curve.fits);
     }
 
     #[test]
     fn a_coldest_room_far_below_the_rest_is_flagged() {
         let outside = days("2025-01-06", &[0.0, 0.0, 0.0]);
-        let result = &analyse(
-            &[run(
+        let result = &radiators(
+            vec![run(
                 1,
                 "2025-01-06",
                 Some("2025-01-08"),
@@ -674,18 +891,145 @@ mod tests {
                 days("2025-01-06", &[21.2; 3]),
                 days("2025-01-06", &[19.0; 3]),
             ],
-            SETTINGS,
         )[0];
-        let settled = result.settled.as_ref().unwrap();
-        assert_eq!(settled.coldest, 2);
-        assert!((settled.far_below.unwrap() - 2.0).abs() < 1e-9);
-        assert_eq!(settled.throttle, [1, 0], "the furthest first");
+        let circuit = only(result.settled.as_ref().unwrap());
+        assert_eq!(circuit.reference, 2);
+        assert!((circuit.far_below.unwrap() - 2.0).abs() < 1e-9);
+        assert_eq!(circuit.throttle, [1, 0], "the furthest first");
     }
 
-    /// A settled run at `outside` whose coldest room, `coldest`, needed `needed` from the
-    /// curve.
+    #[test]
+    fn a_floor_on_a_circuit_with_radiators_is_set_at_its_loop() {
+        // Living room and bedroom on radiators; the bathroom's floor on the same circuit,
+        // colder than either, and the kitchen's warmer.
+        let outside = days("2025-01-06", &[0.0; 4]);
+        let rooms = [
+            days("2025-01-06", &[21.5; 4]),
+            days("2025-01-06", &[19.5; 4]),
+            days("2025-01-06", &[20.8; 4]),
+            days("2025-01-06", &[19.0; 4]),
+        ];
+        let heating = [
+            Heating::Radiator,
+            Heating::Underfloor,
+            Heating::Radiator,
+            Heating::Underfloor,
+        ];
+        let runs = one_circuit(vec![run(
+            1,
+            "2025-01-06",
+            Some("2025-01-09"),
+            &[21.0, 18.0, 18.0, 21.0],
+        )]);
+        let result = &analyse(&runs, &heating, &outside, &rooms, SETTINGS)[0];
+        assert_eq!(result.min_days, MIN_SETTLED_DAYS_UNDERFLOOR);
+        let settled = result.settled.as_ref().unwrap();
+        let circuit = only(settled);
+        // The curve follows the radiators: the living room, half a kelvin over, is the
+        // reference, though the bathroom is two kelvin under.
+        assert!(circuit.mixed);
+        assert_eq!(circuit.reference, 0);
+        assert!(circuit.curve.fits);
+        // The kitchen's floor is 1 K above it and the bedroom 2.3 K: both throttled; the
+        // bathroom's floor 2.5 K below it is opened further.
+        assert_eq!(circuit.throttle, [2, 1]);
+        assert_eq!(circuit.open, [3]);
+        assert!((settled.rooms[3].unwrap().above_reference + 2.5).abs() < 1e-9);
+        assert!((circuit.spread - 4.8).abs() < 1e-9, "{}", circuit.spread);
+        assert!(!settled.balanced());
+    }
+
+    #[test]
+    fn a_floor_takes_three_days_that_agree() {
+        // A room creeping up a quarter of a kelvin a day: two days agree, three do not.
+        let outside = days("2025-01-06", &[0.0; 5]);
+        let rooms = [days("2025-01-06", &[20.0, 20.5, 20.75, 21.0, 21.25])];
+        let runs = one_circuit(vec![run(1, "2025-01-06", Some("2025-01-10"), &[21.0])]);
+        let radiator = &analyse(&runs, &[Heating::Radiator], &outside, &rooms, SETTINGS)[0];
+        assert_eq!(radiator.status, Status::Settled { from: 3 });
+        let floor = &analyse(&runs, &[Heating::Underfloor], &outside, &rooms, SETTINGS)[0];
+        assert!(
+            matches!(floor.status, Status::Settling { .. }),
+            "{:?}",
+            floor.status
+        );
+    }
+
+    #[test]
+    fn every_circuit_is_read_against_its_own_curve() {
+        // Radiators in the living room and bedroom on Neigung 1.4; floors in the kitchen
+        // and bathroom on a mixer circuit at 0.6.
+        let outside = days("2025-01-06", &[0.0; 4]);
+        let rooms = [
+            days("2025-01-06", &[21.3; 4]),
+            days("2025-01-06", &[20.3; 4]),
+            days("2025-01-06", &[18.5; 4]),
+            days("2025-01-06", &[21.6; 4]),
+        ];
+        let heating = [
+            Heating::Radiator,
+            Heating::Underfloor,
+            Heating::Radiator,
+            Heating::Underfloor,
+        ];
+        let mut first = run(
+            1,
+            "2025-01-06",
+            Some("2025-01-09"),
+            &[21.0, 20.0, 18.0, 22.0],
+        );
+        first.heizkurven = vec![curve(1.4, 0.0), curve(0.6, 0.0)];
+        first.raumsoll_given = vec![false, false];
+        let runs = Runs {
+            circuits: vec![
+                Circuit {
+                    name: "Radiators".to_string(),
+                    rooms: vec![0, 2],
+                },
+                Circuit {
+                    name: "Underfloor".to_string(),
+                    rooms: vec![1, 3],
+                },
+            ],
+            runs: vec![first],
+        };
+        let result = &analyse(&runs, &heating, &outside, &rooms, SETTINGS)[0];
+        let settled = result.settled.as_ref().unwrap();
+        let radiators = settled.circuits[0].as_ref().unwrap();
+        let floors = settled.circuits[1].as_ref().unwrap();
+        // Each circuit's coldest room against its target, and each its own spread.
+        assert_eq!((radiators.reference, floors.reference), (0, 3));
+        assert!(!radiators.mixed && !floors.mixed);
+        assert!((settled.rooms[2].unwrap().above_reference - 0.2).abs() < 1e-9);
+        assert!((settled.rooms[1].unwrap().above_reference - 0.7).abs() < 1e-9);
+        assert_eq!(floors.throttle, [1]);
+        assert!(radiators.throttle.is_empty());
+        // Each against its own curve: the mixer circuit's supply is its own.
+        assert!((radiators.supply - curve(1.4, 0.0).supply(0.0)).abs() < 1e-9);
+        assert!((floors.supply - curve(0.6, 0.0).supply(0.0)).abs() < 1e-9);
+        let needed =
+            curve::needed_supply(floors.supply, 21.6, 22.0, 0.0, Heating::Underfloor).unwrap();
+        assert!((floors.needed - needed).abs() < 1e-9);
+        assert!(floors.curve.fits && radiators.curve.fits);
+    }
+
+    /// A settled run at `outside` on one circuit of five rooms, whose coldest room is
+    /// `coldest` and in which room 4 - when recorded - needed `needed` from the curve.
     fn settled_run(number: usize, outside: f64, needed: f64, coldest: usize) -> RunResult {
-        let base = run(number, "2025-01-06", Some("2025-01-08"), &[20.0]);
+        let base = run(number, "2025-01-06", Some("2025-01-08"), &[20.0; 5]);
+        let room = |above: f64| {
+            Some(RoomResult {
+                temperature: 20.0,
+                deviation: 0.0,
+                above_reference: above,
+                needed,
+            })
+        };
+        let mut rooms = vec![room(0.0); 5];
+        rooms[coldest] = room(0.0);
+        if coldest != 4 {
+            rooms[4] = room(0.3);
+        }
         RunResult {
             run: base.clone(),
             days: Vec::new(),
@@ -693,40 +1037,46 @@ mod tests {
             unrecorded: Vec::new(),
             record_ends: None,
             outside_range: Some(0.0),
+            min_days: MIN_SETTLED_DAYS,
             status: Status::Settled { from: 0 },
             settled: Some(Settled {
                 days: 2,
                 outside,
-                rooms: Vec::new(),
-                coldest,
-                spread: 0.0,
-                throttle: Vec::new(),
-                curve: CurveChange {
-                    rooms: 0.0,
-                    niveau: 0.0,
-                    raumsoll: 0.0,
-                    fits: true,
-                },
-                supply: base.heizkurve.supply(outside),
-                needed,
-                far_below: None,
+                rooms,
+                circuits: vec![Some(CircuitReading {
+                    reference: coldest,
+                    mixed: false,
+                    spread: 0.0,
+                    throttle: Vec::new(),
+                    open: Vec::new(),
+                    curve: CurveChange {
+                        rooms: 0.0,
+                        niveau: 0.0,
+                        raumsoll: 0.0,
+                        fits: true,
+                    },
+                    supply: base.heizkurven[0].supply(outside),
+                    needed,
+                    far_below: None,
+                })],
             }),
         }
     }
 
     #[test]
     fn runs_far_enough_apart_give_slope_and_level() {
-        let truth = Heizkurve {
-            neigung: 1.1,
-            niveau: -1.0,
-            raumsoll: DEFAULT_RAUMSOLL,
-        };
+        let truth = curve(1.1, -1.0);
+        // The second run lost the reference room's thermometer; the third settled another
+        // room a little colder, which changes nothing about what the reference needed.
+        let mut lost = settled_run(2, -1.0, 60.0, 0);
+        lost.settled.as_mut().unwrap().rooms[4] = None;
         let results = [
             settled_run(1, 0.0, truth.supply(0.0), 4),
-            settled_run(2, -1.0, 60.0, 0),
-            settled_run(3, 7.0, truth.supply(7.0), 4),
+            lost,
+            settled_run(3, 7.0, truth.supply(7.0), 1),
         ];
-        let reading = read_curve(&results).unwrap();
+        let reading = read_curve(&results, 0).unwrap();
+        assert_eq!(reading.circuit, 0);
         assert_eq!(reading.now_run, 3);
         assert_eq!(
             reading.reference,
@@ -735,6 +1085,9 @@ mod tests {
         );
         assert_eq!(reading.points.len(), 3);
         assert!(!reading.points[1].used);
+        assert!(reading.points[2].used);
+        assert_eq!(reading.points[2].coldest, 1);
+        assert!((reading.points[2].above_coldest - 0.3).abs() < 1e-9);
         match reading.suggestion {
             Suggestion::Fit {
                 curve,
@@ -742,17 +1095,18 @@ mod tests {
                 outside_spread,
             } => {
                 assert_eq!((curve.neigung, curve.niveau), (1.1, -1.0));
-                assert_eq!(runs, [1, 3], "a run with another coldest room is not read");
+                assert_eq!(runs, [1, 3], "a run without the reference room is not read");
                 assert_eq!(outside_spread, 7.0);
             }
             other => panic!("{other:?}"),
         }
+        assert_eq!(read_curves(&results, 1).len(), 1);
     }
 
     #[test]
     fn runs_at_one_outside_temperature_tell_the_level_only() {
         let results = [settled_run(1, 0.0, 47.0, 0), settled_run(2, 2.0, 45.0, 0)];
-        match read_curve(&results).unwrap().suggestion {
+        match read_curve(&results, 0).unwrap().suggestion {
             Suggestion::Level {
                 curve,
                 from,
@@ -769,17 +1123,17 @@ mod tests {
         let mut unsettled = settled_run(1, 0.0, 47.0, 0);
         unsettled.settled = None;
         unsettled.status = Status::TooShort;
-        let reading = read_curve(&[unsettled]).unwrap();
+        let reading = read_curve(&[unsettled], 0).unwrap();
         assert_eq!(reading.suggestion, Suggestion::Waiting);
         assert_eq!(reading.reference, None);
-        assert_eq!(read_curve(&[]), None);
+        assert_eq!(read_curve(&[], 0), None);
     }
 
     #[test]
     fn runs_asking_for_an_impossible_slope_fall_back_to_the_level() {
         // Milder outside, yet more supply needed: no slope fits that.
         let results = [settled_run(1, 0.0, 40.0, 0), settled_run(2, 8.0, 50.0, 0)];
-        match read_curve(&results).unwrap().suggestion {
+        match read_curve(&results, 0).unwrap().suggestion {
             Suggestion::Level { disagree, from, .. } => {
                 assert!(disagree);
                 assert_eq!(from, 2);

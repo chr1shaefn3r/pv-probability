@@ -34,6 +34,15 @@
 //! ]
 //! ```
 //!
+//! A room heated from the floor rather than by radiators says so, for hydronic-balancing:
+//! it settles more slowly, and is balanced at its loop on the manifold:
+//!
+//! ```toml
+//! rooms = [
+//!   { name = "Bathroom", sensor = "sensor.bathroom_temperature", heating = "underfloor" },
+//! ]
+//! ```
+//!
 //! The annual benchmark divides a year's heating energy by the floor area it heats - the
 //! rooms' areas added up, unless the house says otherwise - and by all the floor, heated
 //! or not, if the house gives it:
@@ -78,6 +87,30 @@ pub struct Room {
     pub sensors: Vec<String>,
     /// Its floor area in square metres, if the file gives it.
     pub area: Option<f64>,
+    /// How it is heated.
+    pub heating: Heating,
+}
+
+/// How a room is heated: what gives off the heat the water brings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Heating {
+    /// Radiators: quick to follow the water, set at their valves.
+    #[default]
+    Radiator,
+    /// Pipes in the floor: slow to follow the water, as the screed holds days of heat,
+    /// and set at their loops on the manifold.
+    Underfloor,
+}
+
+impl Heating {
+    /// `radiator`, `underfloor`: as the rooms file writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Heating::Radiator => "radiator",
+            Heating::Underfloor => "underfloor",
+        }
+    }
 }
 
 /// The file as written, before it is checked.
@@ -114,6 +147,8 @@ struct RoomEntry {
     sensors: Option<Vec<String>>,
     /// Floor area in square metres.
     area: Option<f64>,
+    /// `radiator` (the default) or `underfloor`.
+    heating: Option<Heating>,
 }
 
 impl House {
@@ -205,6 +240,7 @@ impl House {
                     name,
                     sensors: own,
                     area: room.area,
+                    heating: room.heating.unwrap_or_default(),
                 });
             }
             floors.push(Floor {
@@ -446,6 +482,29 @@ mod tests {
             "{shared}"
         );
         assert!(error("[[floor]]\nname = \"  \"\nrooms = []").contains("empty name"));
+    }
+
+    #[test]
+    fn a_room_heated_from_the_floor_says_so() {
+        let house = House::parse(
+            "[[floor]]\nname = \"A\"\nrooms = [{ name = \"X\", sensor = \"s.x\" }, \
+             { name = \"Y\", sensor = \"s.y\", heating = \"underfloor\" }, \
+             { name = \"Z\", sensor = \"s.z\", heating = \"radiator\" }]",
+        )
+        .unwrap();
+        let heating: Vec<Heating> = house.rooms().map(|(_, room)| room.heating).collect();
+        assert_eq!(
+            heating,
+            [Heating::Radiator, Heating::Underfloor, Heating::Radiator]
+        );
+        assert_eq!(Heating::Underfloor.name(), "underfloor");
+        let message = error(
+            "[[floor]]\nname = \"A\"\nrooms = [{ name = \"X\", sensor = \"s.x\", heating = \"stove\" }]",
+        );
+        assert!(
+            message.contains("radiator") && message.contains("underfloor"),
+            "{message}"
+        );
     }
 
     #[test]

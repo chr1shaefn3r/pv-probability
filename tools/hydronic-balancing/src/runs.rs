@@ -31,6 +31,28 @@
 //!
 //! The last run may leave out its `last_day`: it is still going, and is read up to the
 //! last day on record.
+//!
+//! A Vitotronic with more than one heating circuit - the radiators on its direct circuit,
+//! say, and the underfloor heating on a mixer circuit - has a curve for each. The file
+//! then lists the circuits and the rooms each heats, and every run gives each circuit's
+//! curve by its name:
+//!
+//! ```toml
+//! [[circuit]]
+//! name = "Radiators"
+//!
+//! [[circuit]]
+//! name = "Underfloor"
+//! rooms = ["Kitchen", "Bathroom"]
+//!
+//! [[run]]
+//! first_day = 2025-01-06
+//! heizkurve.Radiators = { neigung = 1.4, niveau = 0 }
+//! heizkurve.Underfloor = { neigung = 0.8, niveau = 0 }
+//! ```
+//!
+//! A circuit that leaves out its `rooms` heats every room no other circuit lists. Without
+//! any `[[circuit]]`, one circuit heats every room.
 
 use std::path::Path;
 
@@ -46,10 +68,24 @@ use crate::curve::{self, DEFAULT_RAUMSOLL, Heizkurve};
 /// The targets a room may have, in °C.
 pub const TARGETS: std::ops::RangeInclusive<f64> = 10.0..=30.0;
 
-/// Every run, in the order they were made.
+/// The name the one circuit of a file that lists none goes by.
+pub const ONE_CIRCUIT: &str = "Heating circuit";
+
+/// The heating circuits and every run, in the order they were made.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Runs {
+    /// The boiler's heating circuits, each with a curve of its own: one holding every
+    /// room, unless the file lists them.
+    pub circuits: Vec<Circuit>,
     pub runs: Vec<Run>,
+}
+
+/// One heating circuit: a curve of its own, and the rooms it heats.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Circuit {
+    pub name: String,
+    /// Its rooms, by their place in the rooms file's order.
+    pub rooms: Vec<usize>,
 }
 
 /// One run of the balancing.
@@ -60,9 +96,11 @@ pub struct Run {
     pub first_day: NaiveDate,
     /// The last day the conditions held, or `None` for a run still going.
     pub last_day: Option<NaiveDate>,
-    pub heizkurve: Heizkurve,
-    /// Whether the file gave the Raumsoll, rather than leaving the factory setting.
-    pub raumsoll_given: bool,
+    /// The curve every circuit ran on, in the circuits' order.
+    pub heizkurven: Vec<Heizkurve>,
+    /// Whether the file gave each circuit's Raumsoll, rather than leaving the factory
+    /// setting.
+    pub raumsoll_given: Vec<bool>,
     /// Every room's target in °C, in the rooms file's order.
     pub targets: Vec<f64>,
     /// What was changed before the run, and anything else worth keeping, as written.
@@ -81,7 +119,16 @@ impl Run {
 struct File {
     targets: Option<toml::Table>,
     #[serde(default)]
+    circuit: Vec<CircuitEntry>,
+    #[serde(default)]
     run: Vec<RunEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CircuitEntry {
+    name: String,
+    rooms: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,19 +136,14 @@ struct File {
 struct RunEntry {
     first_day: Option<Value>,
     last_day: Option<Value>,
-    heizkurve: Option<HeizkurveEntry>,
+    heizkurve: Option<toml::Table>,
     targets: Option<toml::Table>,
     #[serde(default)]
     comment: String,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HeizkurveEntry {
-    neigung: Option<f64>,
-    niveau: Option<f64>,
-    raumsoll: Option<f64>,
-}
+/// What a heizkurve takes.
+const CURVE_KEYS: [&str; 3] = ["neigung", "niveau", "raumsoll"];
 
 /// One targets table, checked against the house.
 #[derive(Debug, Default)]
@@ -140,15 +182,18 @@ impl Runs {
     /// Parse and check the contents of a runs file.
     pub fn parse(text: &str, house: &House) -> Result<Runs> {
         let file: File = toml::from_str(text).context("not a valid runs file")?;
-        ensure!(
-            !file.run.is_empty(),
-            "it names no runs; start one with [[run]] and give it its first_day, last_day and \
-             heizkurve = {{ neigung = ..., niveau = ... }}"
-        );
         let shared = match &file.targets {
             Some(table) => targets(table, house, "[targets]")?,
             None => Targets::default(),
         };
+        let listed = !file.circuit.is_empty();
+        let circuits = circuits(file.circuit, house)?;
+        ensure!(
+            !file.run.is_empty(),
+            "it names no runs; start one with [[run]] and give it its first_day, last_day and \
+             {}",
+            curve_hint(&circuits, listed)
+        );
 
         let mut runs: Vec<Run> = Vec::with_capacity(file.run.len());
         let count = file.run.len();
@@ -188,27 +233,11 @@ impl Runs {
 
             let Some(heizkurve) = entry.heizkurve else {
                 bail!(
-                    "{label} has no heizkurve; give the curve the boiler ran on as heizkurve = \
-                     {{ neigung = ..., niveau = ... }}"
+                    "{label} has no heizkurve; give the curve the boiler ran on as {}",
+                    curve_hint(&circuits, listed)
                 );
             };
-            let (Some(neigung), Some(niveau)) = (heizkurve.neigung, heizkurve.niveau) else {
-                bail!("{label}'s heizkurve needs both its neigung and its niveau");
-            };
-            let raumsoll = heizkurve.raumsoll.unwrap_or(DEFAULT_RAUMSOLL);
-            for (key, value, range, unit) in [
-                ("neigung", neigung, curve::NEIGUNG, ""),
-                ("niveau", niveau, curve::NIVEAU, " K"),
-                ("raumsoll", raumsoll, curve::RAUMSOLL, " °C"),
-            ] {
-                ensure!(
-                    value.is_finite() && range.contains(&value),
-                    "{label}'s heizkurve has a {key} of {value}; a Vitotronic's runs from {}{unit} \
-                     to {}{unit}",
-                    range.start(),
-                    range.end()
-                );
-            }
+            let curves = heizkurven(&heizkurve, &circuits, listed, &label)?;
 
             let own = match &entry.targets {
                 Some(table) => targets(table, house, &format!("{label}'s targets"))?,
@@ -238,18 +267,256 @@ impl Runs {
                 number,
                 first_day,
                 last_day,
-                heizkurve: Heizkurve {
-                    neigung,
-                    niveau,
-                    raumsoll,
-                },
-                raumsoll_given: heizkurve.raumsoll.is_some(),
+                heizkurven: curves.iter().map(|(curve, _)| *curve).collect(),
+                raumsoll_given: curves.iter().map(|(_, given)| *given).collect(),
                 targets: room_targets,
                 comment: entry.comment.trim().to_string(),
             });
         }
-        Ok(Runs { runs })
+        Ok(Runs { circuits, runs })
     }
+}
+
+/// The circuits the file lists, checked against the house: every room on one of them.
+fn circuits(entries: Vec<CircuitEntry>, house: &House) -> Result<Vec<Circuit>> {
+    let count = house.room_count();
+    if entries.is_empty() {
+        return Ok(vec![Circuit {
+            name: ONE_CIRCUIT.to_string(),
+            rooms: (0..count).collect(),
+        }]);
+    }
+    let labels: Vec<String> = house
+        .rooms()
+        .map(|(floor, room)| format!("{} / {}", floor.name, room.name))
+        .collect();
+    let mut circuits: Vec<Circuit> = Vec::with_capacity(entries.len());
+    let mut owner: Vec<Option<usize>> = vec![None; count];
+    let mut rest: Option<usize> = None;
+    for (index, entry) in entries.into_iter().enumerate() {
+        let name = entry.name.trim().to_string();
+        ensure!(!name.is_empty(), "a circuit has an empty name");
+        ensure!(
+            !circuits.iter().any(|circuit| circuit.name == name),
+            "the circuit {name:?} appears twice"
+        );
+        ensure!(
+            !CURVE_KEYS.contains(&name.as_str()),
+            "a circuit is called {name:?}, which a heizkurve takes as its own key; call it \
+             something else"
+        );
+        match entry.rooms {
+            None => {
+                if let Some(other) = rest {
+                    bail!(
+                        "the circuits {:?} and {name:?} both leave out their rooms; only one may \
+                         take every room the others do not list",
+                        circuits[other].name
+                    );
+                }
+                rest = Some(index);
+            }
+            Some(rooms) => {
+                ensure!(
+                    !rooms.is_empty(),
+                    "the circuit {name:?} lists no rooms; list them, or leave out rooms to give \
+                     it every room the others do not list"
+                );
+                for room in rooms {
+                    let found = room_named(&room, house)
+                        .with_context(|| format!("the circuit {name:?} lists {room:?}"))?;
+                    if let Some(other) = owner[found] {
+                        bail!(
+                            "{} is on both the circuit {:?} and {name:?}; a room is heated by one",
+                            labels[found],
+                            circuits[other].name
+                        );
+                    }
+                    owner[found] = Some(index);
+                }
+            }
+        }
+        circuits.push(Circuit {
+            name,
+            rooms: Vec::new(),
+        });
+    }
+    for (room, owner) in owner.iter().enumerate() {
+        let Some(circuit) = owner.or(rest) else {
+            bail!(
+                "{} is on no circuit; list it under one, or leave out one circuit's rooms to \
+                 give it every room the others do not list",
+                labels[room]
+            );
+        };
+        circuits[circuit].rooms.push(room);
+    }
+    for circuit in &circuits {
+        ensure!(
+            !circuit.rooms.is_empty(),
+            "the circuit {:?} has no rooms left: the other circuits list them all",
+            circuit.name
+        );
+    }
+    Ok(circuits)
+}
+
+/// A room as a circuit names it - `Kitchen`, or `First floor / Bathroom` where two floors
+/// have one of that name - as its place in the rooms file's order.
+fn room_named(name: &str, house: &House) -> Result<usize> {
+    let name = name.trim();
+    let labelled = house
+        .rooms()
+        .position(|(floor, room)| format!("{} / {}", floor.name, room.name) == name);
+    if let Some(index) = labelled {
+        return Ok(index);
+    }
+    let found: Vec<(usize, &str)> = house
+        .rooms()
+        .enumerate()
+        .filter(|(_, (_, room))| room.name == name)
+        .map(|(index, (floor, _))| (index, floor.name.as_str()))
+        .collect();
+    match found.as_slice() {
+        [(index, _)] => Ok(*index),
+        [] => {
+            let mut names: Vec<&str> = house.rooms().map(|(_, room)| room.name.as_str()).collect();
+            names.dedup();
+            bail!(
+                "the rooms file has no room of that name; its rooms are {}",
+                names.join(", ")
+            )
+        }
+        several => bail!(
+            "there is one on {}; name it with its floor, as \"{} / {name}\"",
+            several
+                .iter()
+                .map(|(_, floor)| *floor)
+                .collect::<Vec<_>>()
+                .join(" and on "),
+            several[0].1
+        ),
+    }
+}
+
+/// How a run gives its curves, for an error message.
+fn curve_hint(circuits: &[Circuit], listed: bool) -> String {
+    if listed {
+        circuits
+            .iter()
+            .map(|circuit| format!("heizkurve.{} = {{ ... }}", key(&circuit.name)))
+            .collect::<Vec<_>>()
+            .join(" and ")
+    } else {
+        "heizkurve = { neigung = ..., niveau = ... }".to_string()
+    }
+}
+
+/// A circuit's name as a TOML key: bare where it may be, quoted otherwise.
+fn key(name: &str) -> String {
+    if name
+        .chars()
+        .all(|char| char.is_ascii_alphanumeric() || char == '_' || char == '-')
+    {
+        name.to_string()
+    } else {
+        format!("{name:?}")
+    }
+}
+
+/// A run's curves, one per circuit in their order, and whether each gave its Raumsoll.
+fn heizkurven(
+    table: &toml::Table,
+    circuits: &[Circuit],
+    listed: bool,
+    label: &str,
+) -> Result<Vec<(Heizkurve, bool)>> {
+    let one_curve = !listed || table.keys().any(|key| CURVE_KEYS.contains(&key.as_str()));
+    if one_curve {
+        ensure!(
+            circuits.len() == 1,
+            "{label}'s heizkurve gives one curve, but the file lists {} heating circuits; give \
+             each its own, as {}",
+            circuits.len(),
+            curve_hint(circuits, listed)
+        );
+        return Ok(vec![heizkurve(table, &format!("{label}'s heizkurve"))?]);
+    }
+    for name in table.keys() {
+        ensure!(
+            circuits.iter().any(|circuit| &circuit.name == name),
+            "{label}'s heizkurve names a circuit {name:?}, but the file's circuits are {}",
+            circuits
+                .iter()
+                .map(|circuit| format!("{:?}", circuit.name))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    circuits
+        .iter()
+        .map(|circuit| match table.get(&circuit.name) {
+            Some(Value::Table(curve)) => {
+                heizkurve(curve, &format!("{label}'s heizkurve for {}", circuit.name))
+            }
+            Some(other) => bail!(
+                "{label}'s heizkurve for {} is {other}; give it as heizkurve.{} = {{ neigung = \
+                 ..., niveau = ... }}",
+                circuit.name,
+                key(&circuit.name)
+            ),
+            None => bail!(
+                "{label} has no heizkurve for the circuit {:?}; give it as heizkurve.{} = {{ \
+                 neigung = ..., niveau = ... }}",
+                circuit.name,
+                key(&circuit.name)
+            ),
+        })
+        .collect()
+}
+
+/// One curve, checked against what a Vitotronic can be set to; and whether it gave its
+/// Raumsoll.
+fn heizkurve(table: &toml::Table, what: &str) -> Result<(Heizkurve, bool)> {
+    for key in table.keys() {
+        ensure!(
+            CURVE_KEYS.contains(&key.as_str()),
+            "{what} has an unknown key {key:?}; it takes neigung, niveau and raumsoll"
+        );
+    }
+    let number = |key: &str| -> Result<Option<f64>> {
+        match table.get(key) {
+            None => Ok(None),
+            Some(Value::Integer(whole)) => Ok(Some(*whole as f64)),
+            Some(Value::Float(value)) => Ok(Some(*value)),
+            Some(other) => bail!("{what} has a {key} of {other}; give it as a number"),
+        }
+    };
+    let (Some(neigung), Some(niveau)) = (number("neigung")?, number("niveau")?) else {
+        bail!("{what} needs both its neigung and its niveau");
+    };
+    let given = number("raumsoll")?;
+    let raumsoll = given.unwrap_or(DEFAULT_RAUMSOLL);
+    for (key, value, range, unit) in [
+        ("neigung", neigung, curve::NEIGUNG, ""),
+        ("niveau", niveau, curve::NIVEAU, " K"),
+        ("raumsoll", raumsoll, curve::RAUMSOLL, " °C"),
+    ] {
+        ensure!(
+            value.is_finite() && range.contains(&value),
+            "{what} has a {key} of {value}; a Vitotronic's runs from {}{unit} to {}{unit}",
+            range.start(),
+            range.end()
+        );
+    }
+    Ok((
+        Heizkurve {
+            neigung,
+            niveau,
+            raumsoll,
+        },
+        given.is_some(),
+    ))
 }
 
 /// A date as the file gives it: a TOML date, `2025-01-06`, or the same in quotes.
@@ -394,19 +661,25 @@ mod tests {
         );
         assert_eq!(first.last_day, NaiveDate::from_ymd_opt(2025, 1, 10));
         assert_eq!(
-            first.heizkurve,
-            Heizkurve {
+            first.heizkurven,
+            [Heizkurve {
                 neigung: 1.4,
                 niveau: 0.0,
                 raumsoll: 20.0
-            }
+            }]
         );
-        assert!(!first.raumsoll_given, "the factory setting stands in");
+        assert_eq!(
+            first.raumsoll_given,
+            [false],
+            "the factory setting stands in"
+        );
+        assert_eq!(runs.circuits.len(), 1, "one circuit heats every room");
+        assert_eq!(runs.circuits[0].rooms, [0, 1, 2, 3]);
         assert_eq!(first.comment, "All open.\nAs found.");
         let second = &runs.runs[1];
         assert_eq!(second.last_day, None, "still going");
-        assert_eq!(second.heizkurve.raumsoll, 21.0);
-        assert!(second.raumsoll_given);
+        assert_eq!(second.heizkurven[0].raumsoll, 21.0);
+        assert_eq!(second.raumsoll_given, [true]);
     }
 
     #[test]
@@ -473,7 +746,11 @@ mod tests {
             ),
             (
                 "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06\nheizkurve = { neigung = 1.4, niveau = 0, slope = 2 }\n",
-                "unknown field",
+                "unknown key \"slope\"",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06\nheizkurve = { neigung = \"steep\", niveau = 0 }\n",
+                "give it as a number",
             ),
             (
                 "[targets]\ndefault = 20\n[[run]]\nfirst_day = 2025-01-06T08:00:00\nheizkurve = { neigung = 1.4, niveau = 0 }\n",
@@ -509,6 +786,107 @@ mod tests {
             overlapping.contains("run 2 starts on 2025-01-10, before run 1 ended on 2025-01-10"),
             "{overlapping}"
         );
+    }
+
+    const CIRCUITS: &str = "[targets]\ndefault = 20\n\n[[circuit]]\nname = \"Radiators\"\n\n\
+                            [[circuit]]\nname = \"Mixer circuit\"\n\
+                            rooms = [\"Bedroom\", \"Ground floor / Bathroom\"]\n";
+
+    #[test]
+    fn every_circuit_has_its_rooms_and_every_run_its_curve_for_each() {
+        let runs = parse(&format!(
+            "{CIRCUITS}\n[[run]]\nfirst_day = 2025-01-06\n\
+             heizkurve.Radiators = {{ neigung = 1.4, niveau = 0 }}\n\
+             heizkurve.\"Mixer circuit\" = {{ neigung = 0.6, niveau = 2, raumsoll = 21 }}\n"
+        ))
+        .unwrap();
+        // Living room, Bathroom downstairs, Bedroom, Bathroom upstairs.
+        assert_eq!(runs.circuits[0].name, "Radiators");
+        assert_eq!(
+            runs.circuits[0].rooms,
+            [0, 3],
+            "every room the other does not list"
+        );
+        assert_eq!(runs.circuits[1].rooms, [1, 2]);
+        let run = &runs.runs[0];
+        assert_eq!(run.heizkurven[0].neigung, 1.4);
+        assert_eq!(
+            run.heizkurven[1],
+            Heizkurve {
+                neigung: 0.6,
+                niveau: 2.0,
+                raumsoll: 21.0
+            }
+        );
+        assert_eq!(run.raumsoll_given, [false, true]);
+    }
+
+    #[test]
+    fn circuit_mistakes_are_named() {
+        let run = |curves: &str| format!("{CIRCUITS}[[run]]\nfirst_day = 2025-01-06\n{curves}");
+        let cases = [
+            (
+                run("heizkurve = { neigung = 1.4, niveau = 0 }\n"),
+                "gives one curve, but the file lists 2 heating circuits; give each its own, as \
+                 heizkurve.Radiators = { ... } and heizkurve.\"Mixer circuit\" = { ... }",
+            ),
+            (
+                run("heizkurve.Radiators = { neigung = 1.4, niveau = 0 }\n"),
+                "run 1 has no heizkurve for the circuit \"Mixer circuit\"",
+            ),
+            (
+                run("heizkurve.Radiators = { neigung = 1.4, niveau = 0 }\n\
+                     heizkurve.\"Mixer circuit\" = { neigung = 0.6, niveau = 0 }\n\
+                     heizkurve.Attic = { neigung = 1, niveau = 0 }\n"),
+                "names a circuit \"Attic\", but the file's circuits are \"Radiators\", \
+                 \"Mixer circuit\"",
+            ),
+            (
+                run("heizkurve.Radiators = { neigung = 1.4, niveau = 0 }\n\
+                     heizkurve.\"Mixer circuit\" = { neigung = 9, niveau = 0 }\n"),
+                "run 1's heizkurve for Mixer circuit has a neigung of 9",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[circuit]]\nname = \"A\"\nrooms = [\"Bathroom\"]\n"
+                    .to_string(),
+                "there is one on Ground floor and on First floor; name it with its floor, as \
+                 \"Ground floor / Bathroom\"",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[circuit]]\nname = \"A\"\nrooms = [\"Kitchen\"]\n"
+                    .to_string(),
+                "the circuit \"A\" lists \"Kitchen\"",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[circuit]]\nname = \"A\"\n[[circuit]]\nname = \"B\"\n"
+                    .to_string(),
+                "the circuits \"A\" and \"B\" both leave out their rooms",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[circuit]]\nname = \"A\"\nrooms = [\"Bedroom\"]\n"
+                    .to_string(),
+                "Ground floor / Living room is on no circuit",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[circuit]]\nname = \"A\"\nrooms = [\"Bedroom\"]\n\
+                 [[circuit]]\nname = \"B\"\nrooms = [\"Bedroom\"]\n"
+                    .to_string(),
+                "First floor / Bedroom is on both the circuit \"A\" and \"B\"",
+            ),
+            (
+                "[targets]\ndefault = 20\n[[circuit]]\nname = \"A\"\n[[circuit]]\nname = \"A\"\n\
+                 rooms = [\"Bedroom\"]\n"
+                    .to_string(),
+                "the circuit \"A\" appears twice",
+            ),
+        ];
+        for (text, expected) in cases {
+            let message = error(&text);
+            assert!(
+                message.contains(expected),
+                "{expected:?} not in {message:?}"
+            );
+        }
     }
 
     #[test]

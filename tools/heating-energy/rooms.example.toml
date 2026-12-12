@@ -15,6 +15,9 @@
 # temperatures weighted by it make the house's temperature, which the heat loss coefficient
 # is worked out from; a room without one is left out of it.
 #
+# A room heated from the floor rather than by radiators says so with heating = "underfloor";
+# hydronic-balancing reads it, heating-energy does not need it.
+#
 # The annual benchmark sets a year's heating energy against the floor area it heats - the
 # rooms' areas added up, unless [house] gives heated_area, for rooms not listed here - and
 # against all the floor, heated or not, if [house] gives total_area.
@@ -26,7 +29,7 @@ total_area = 120
 name = "Ground floor"
 rooms = [
   { name = "Living room", sensor = "sensor.living_room_temperature", area = 32 },
-  { name = "Kitchen", sensor = "sensor.kitchen_temperature", area = 14 },
+  { name = "Kitchen", sensor = "sensor.kitchen_temperature", area = 14, heating = "underfloor" },
   { name = "Office", sensor = "sensor.office_temperature", area = 12 },
 ]
 
@@ -34,5 +37,5 @@ rooms = [
 name = "First floor"
 rooms = [
   { name = "Bedroom", sensor = "sensor.bedroom_temperature", area = 18 },
-  { name = "Bathroom", sensor = "sensor.bathroom_temperature", area = 8 },
+  { name = "Bathroom", sensor = "sensor.bathroom_temperature", area = 8, heating = "underfloor" },
 ]
