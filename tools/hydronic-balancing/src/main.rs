@@ -23,15 +23,15 @@ use ha_rooms::read::{read_room_thermometer, read_thermometer};
 use ha_rooms::rooms::House;
 
 use hydronic_balancing::analysis::{
-    CircuitReading, CurveReading, RunResult, Settings, Status, Suggestion, analyse, read_curves,
+    CurveReading, RunResult, Settings, Status, Suggestion, analyse, read_curve,
 };
 use hydronic_balancing::cli::Args;
-use hydronic_balancing::curve::{Heizkurve, format_neigung, format_niveau, round_niveau};
+use hydronic_balancing::curve::{format_neigung, format_niveau, round_niveau};
 use hydronic_balancing::report::{
     ReportOptions, date_range, day_month, format_celsius, format_kelvin, format_spread, joined,
     page,
 };
-use hydronic_balancing::runs::{Circuit, Run, Runs};
+use hydronic_balancing::runs::{Run, Runs};
 
 fn main() {
     if let Err(error) = run() {
@@ -67,7 +67,7 @@ fn run() -> Result<()> {
     let rooms_path = args.rooms.as_deref().expect("clap requires --rooms");
     let runs_path = args.runs.as_deref().expect("clap requires --runs");
     let house = House::read(rooms_path)?;
-    let Runs { circuits, mut runs } = Runs::read(runs_path, &house)?;
+    let mut runs = Runs::read(runs_path, &house)?.runs;
 
     // Only the runs' days are read, within --from and --to if given; a run wholly
     // outside them is left out.
@@ -192,9 +192,8 @@ fn run() -> Result<()> {
         min_coverage: config.min_day_coverage,
     };
     let heating: Vec<_> = house.rooms().map(|(_, room)| room.heating).collect();
-    let runs = Runs { circuits, runs };
     let results = analyse(&runs, &heating, &outside.days, &rooms_days, settings);
-    let curves = read_curves(&results, runs.circuits.len());
+    let curve = read_curve(&results);
     let coverage = Coverage::describe(
         &outside.loaded.samples,
         outside.days.len() as u32,
@@ -212,7 +211,6 @@ fn run() -> Result<()> {
     let options = ReportOptions {
         outside_entity: args.outside_entity().to_string(),
         house: house.clone(),
-        circuits: runs.circuits.clone(),
         metadata: metadata(&args, &outside.loaded, tz, settings),
         coverage: coverage.clone(),
         tz,
@@ -220,7 +218,7 @@ fn run() -> Result<()> {
         room_notes,
         thermostats,
     };
-    let html = page(&results, &curves, &options);
+    let html = page(&results, curve.as_ref(), &options);
     fs::write(&args.out, &html)
         .with_context(|| format!("failed to write {}", args.out.display()))?;
 
@@ -238,12 +236,10 @@ fn run() -> Result<()> {
     );
     let names: Vec<&str> = house.rooms().map(|(_, room)| room.name.as_str()).collect();
     for result in &results {
-        for line in run_lines(result, &runs.circuits, &names) {
-            println!("{line}");
-        }
+        println!("{}", run_line(result, &names));
     }
-    for curve in &curves {
-        println!("{}", curve_line(curve, &runs.circuits));
+    if let Some(curve) = &curve {
+        println!("{}", curve_line(curve));
     }
     if !left_out.is_empty() {
         let numbers: Vec<String> = left_out.iter().map(usize::to_string).collect();
@@ -340,8 +336,8 @@ fn window(runs: &[Run], from: Option<i64>, to: Option<i64>, tz: Tz) -> Result<Wi
     })
 }
 
-/// A run in a line, or a line and one per circuit: where it stands, and what it asks for.
-fn run_lines(result: &RunResult, circuits: &[Circuit], rooms: &[&str]) -> Vec<String> {
+/// A run in a line: where it stands, and what it asks for.
+fn run_line(result: &RunResult, rooms: &[&str]) -> String {
     let run = &result.run;
     let head = format!(
         "{} ({})",
@@ -377,51 +373,29 @@ fn run_lines(result: &RunResult, circuits: &[Circuit], rooms: &[&str]) -> Vec<St
             Status::NotRecorded => "not recorded".to_string(),
             Status::Settled { .. } => unreachable!("a settled run has its reading"),
         };
-        return vec![format!("{head}: {status}")];
+        return format!("{head}: {status}");
     };
-    let read = format!(
-        "settled over {} days at {} outside",
-        settled.days,
-        format_celsius(settled.outside)
-    );
-    let says = |index: usize| -> String {
-        match &settled.circuits[index] {
-            Some(reading) => circuit_line(reading, run.heizkurven[index], rooms),
-            None => "not recorded".to_string(),
-        }
-    };
-    if circuits.len() == 1 {
-        return vec![format!("{head}: {read} - {}", says(0))];
-    }
-    let mut lines = vec![format!("{head}: {read}")];
-    for (index, circuit) in circuits.iter().enumerate() {
-        lines.push(format!("  {}: {}", circuit.name, says(index)));
-    }
-    lines
-}
-
-/// What one circuit of a settled run says, in a line.
-fn circuit_line(reading: &CircuitReading, heizkurve: Heizkurve, rooms: &[&str]) -> String {
     let names = |list: &[usize]| -> String {
         let names: Vec<String> = list.iter().map(|room| rooms[*room].to_string()).collect();
         joined(&names)
     };
     let mut steps = Vec::new();
-    if !reading.throttle.is_empty() {
-        steps.push(format!("throttle {}", names(&reading.throttle)));
+    if !settled.throttle.is_empty() {
+        steps.push(format!("throttle {}", names(&settled.throttle)));
     }
-    if !reading.open.is_empty() {
-        steps.push(format!("open the floor loop of {}", names(&reading.open)));
+    if !settled.open.is_empty() {
+        steps.push(format!("open the floor loop of {}", names(&settled.open)));
     }
     let spread = if steps.is_empty() {
         "balanced".to_string()
     } else {
         steps.join(", ")
     };
-    let curve = if reading.curve.fits {
+    let heizkurve = run.heizkurve;
+    let curve = if settled.curve.fits {
         "the curve fits".to_string()
     } else {
-        let niveau = round_niveau(heizkurve.niveau + reading.curve.niveau);
+        let niveau = round_niveau(heizkurve.niveau + settled.curve.niveau);
         if niveau != heizkurve.niveau {
             format!(
                 "Niveau {} to {}",
@@ -429,29 +403,27 @@ fn circuit_line(reading: &CircuitReading, heizkurve: Heizkurve, rooms: &[&str]) 
                 format_niveau(niveau)
             )
         } else {
-            format!("Raumsoll {}", format_kelvin(reading.curve.raumsoll))
+            format!("Raumsoll {}", format_kelvin(settled.curve.raumsoll))
         }
     };
     format!(
-        "spread {}: {spread}; {} {} at {}: {curve}",
-        format_spread(reading.spread),
-        rooms[reading.reference],
-        if reading.mixed {
+        "{head}: settled over {} days at {} outside - spread {}: {spread}; {} {} at {}: {curve}",
+        settled.days,
+        format_celsius(settled.outside),
+        format_spread(settled.spread),
+        rooms[settled.reference],
+        if settled.mixed {
             "coldest radiator room against its target"
         } else {
             "coldest against its target"
         },
-        format_kelvin(-reading.curve.rooms)
+        format_kelvin(-settled.curve.rooms)
     )
 }
 
-/// A circuit's heating curve as the runs ask for it, in a line.
-fn curve_line(reading: &CurveReading, circuits: &[Circuit]) -> String {
-    let label = if circuits.len() == 1 {
-        "heizkurve".to_string()
-    } else {
-        format!("heizkurve {}", circuits[reading.circuit].name)
-    };
+/// The heating curve the runs ask for, in a line.
+fn curve_line(reading: &CurveReading) -> String {
+    let label = "heizkurve";
     let now = format!(
         "Neigung {}, Niveau {}",
         format_neigung(reading.now.neigung),

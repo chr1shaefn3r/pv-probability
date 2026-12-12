@@ -27,41 +27,23 @@ fn house() -> House {
 #[test]
 fn the_example_runs_file_matches_the_demo_database() {
     let house = house();
-    // The kitchen and the bathroom are heated from the floor, on a mixer circuit.
+    // The kitchen and the bathroom are heated from the floor.
     let floors: Vec<bool> = house
         .rooms()
         .map(|(_, room)| room.heating == Heating::Underfloor)
         .collect();
     assert_eq!(floors, UNDERFLOOR);
-    let file = Runs::read(&manifest("balancing.example.toml"), &house).expect("the example parses");
-    let names: Vec<&str> = file
-        .circuits
-        .iter()
-        .map(|circuit| circuit.name.as_str())
-        .collect();
-    assert_eq!(names, ["Radiators", "Underfloor"]);
-    for (circuit, floor) in file.circuits.iter().zip([false, true]) {
-        assert!(
-            circuit.rooms.iter().all(|room| UNDERFLOOR[*room] == floor),
-            "{}",
-            circuit.name
-        );
-    }
-    let runs = file.runs;
+    let runs = Runs::read(&manifest("balancing.example.toml"), &house)
+        .expect("the example parses")
+        .runs;
     assert_eq!(runs.len(), BALANCING.len());
     let date = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
     for (run, demo) in runs.iter().zip(&BALANCING) {
         assert_eq!(run.first_day, date(demo.first_day), "run {}", run.number);
         assert_eq!(run.last_day, demo.last_day.map(date), "run {}", run.number);
-        for (curve, (neigung, niveau)) in run.heizkurven.iter().zip([demo.radiators, demo.floors]) {
-            assert_eq!(
-                (curve.neigung, curve.niveau),
-                (neigung, niveau),
-                "run {}",
-                run.number
-            );
-            assert_eq!(curve.raumsoll, 20.0);
-        }
+        assert_eq!(run.heizkurve.neigung, demo.neigung, "run {}", run.number);
+        assert_eq!(run.heizkurve.niveau, demo.niveau, "run {}", run.number);
+        assert_eq!(run.heizkurve.raumsoll, 20.0);
     }
     // The targets are what the demo house is heated to, but for the last run's bedroom.
     let setpoints: Vec<f64> = ROOMS.iter().map(|room| room.3).collect();
@@ -143,17 +125,6 @@ fn line<'a>(stdout: &'a str, run: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no line for {run}: {stdout}"))
 }
 
-/// The line the console gives one circuit of a run, below the run's own.
-fn circuit<'a>(stdout: &'a str, run: &str, circuit: &str) -> &'a str {
-    stdout
-        .lines()
-        .skip_while(|line| !line.starts_with(run))
-        .skip(1)
-        .take_while(|line| line.starts_with("  "))
-        .find(|line| line.starts_with(&format!("  {circuit}: ")))
-        .unwrap_or_else(|| panic!("no line for {circuit} in {run}: {stdout}"))
-}
-
 #[test]
 fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     let scratch = Scratch::new("demo");
@@ -168,52 +139,34 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     ));
     assert!(stdout.contains("5 runs, 4 settled"), "{stdout}");
 
-    // Everything open on the curves as found: far too warm, the bedroom most of all; the
-    // office the radiators' coldest, the bathroom the floors'.
-    let radiators = circuit(&stdout, "run 1 ", "Radiators");
+    // Everything open on the curve as found: far too warm, the bedroom most of all, the
+    // kitchen's floor too; the office the coldest radiator room, which the curve follows.
+    let run = line(&stdout, "run 1 ");
     assert!(
-        radiators.contains("throttle Bedroom and Living room"),
-        "{radiators}"
+        run.contains("throttle Bedroom, Living room and Kitchen"),
+        "{run}"
     );
-    assert!(radiators.contains("Office coldest"), "{radiators}");
-    assert!(radiators.contains("Niveau 0 to -4"), "{radiators}");
-    let floors = circuit(&stdout, "run 1 ", "Underfloor");
-    assert!(floors.contains("throttle Kitchen"), "{floors}");
-    assert!(floors.contains("Bathroom coldest"), "{floors}");
-    assert!(floors.contains("Niveau 0 to -2"), "{floors}");
-    // Both curves lowered as they said: they fit; two radiator rooms still a little warm.
-    let radiators = circuit(&stdout, "run 2 ", "Radiators");
-    assert!(
-        radiators.contains("throttle Living room and Bedroom"),
-        "{radiators}"
-    );
-    assert!(radiators.contains("the curve fits"), "{radiators}");
-    let floors = circuit(&stdout, "run 2 ", "Underfloor");
-    assert!(
-        floors.contains(": balanced;") && floors.contains("the curve fits"),
-        "{floors}"
-    );
+    assert!(run.contains("Office coldest radiator room"), "{run}");
+    assert!(run.contains("Niveau 0 to -4"), "{run}");
+    // The curve lowered as it said: it fits; two rooms still a little warm.
+    let run = line(&stdout, "run 2 ");
+    assert!(run.contains("throttle Living room and Bedroom"), "{run}");
+    assert!(run.contains("the curve fits"), "{run}");
     // Those two throttled further: balanced.
-    for name in ["Radiators", "Underfloor"] {
-        let run = circuit(&stdout, "run 3 ", name);
-        assert!(
-            run.contains(": balanced;") && run.contains("the curve fits"),
-            "{run}"
-        );
-    }
-    // The same on mild days: both curves too steep, so too little in the mild.
-    assert!(circuit(&stdout, "run 4 ", "Radiators").contains("Niveau -4 to -2"));
-    assert!(circuit(&stdout, "run 4 ", "Underfloor").contains("Niveau -2 to 0"));
-    // The runs together ask for flatter curves, which the last run is on, still settling.
+    let run = line(&stdout, "run 3 ");
+    assert!(run.contains(": balanced;"), "{run}");
+    assert!(run.contains("the curve fits"), "{run}");
+    // The same on mild days: the curve too steep, so too little in the mild.
+    let run = line(&stdout, "run 4 ");
+    assert!(run.contains("Niveau -4 to -2"), "{run}");
+    // The runs together ask for a flatter curve, which the last run is on, still settling.
     let run = line(&stdout, "run 5 ");
     assert!(run.contains("not settled yet - Bedroom"), "{run}");
-    let curve = line(&stdout, "heizkurve Radiators: ");
+    let curve = line(&stdout, "heizkurve: ");
     assert!(
         curve.contains("runs 1, 2, 3 and 4") && curve.contains("Neigung 1.1, Niveau +2"),
         "{curve}"
     );
-    let curve = line(&stdout, "heizkurve Underfloor: ");
-    assert!(curve.contains("Neigung 0.4, Niveau +4"), "{curve}");
     assert!(stdout.trim_end().ends_with("report.html"), "{stdout}");
 
     let html = std::fs::read_to_string(&out).unwrap();
@@ -227,14 +180,13 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "every thermostat head off",
         "Every floor loop open",
         "A week with floors heated",
-        "Heizkurve · Underfloor",
         "Ground floor · underfloor",
-        "a heated floor gives off heat",
+        "heated from the floor on the same curve as the radiators",
     ] {
         assert!(html.contains(expected), "{expected}");
     }
     assert_eq!(html.matches("class=\"panel run\"").count(), 5);
-    assert_eq!(html.matches("<svg class=\"curve-chart\"").count(), 2);
+    assert_eq!(html.matches("<svg class=\"curve-chart\"").count(), 1);
 
     // Read a day into the first run, the report is waiting for it, and the later runs are
     // left out.
@@ -255,29 +207,6 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     let html = std::fs::read_to_string(&early).unwrap();
     assert!(html.contains("Keep the conditions and read again tomorrow"));
     assert!(html.contains("No run has settled yet"));
-
-    // Read as one circuit - the floors fed from the radiators' - the curve follows the
-    // radiator rooms, and the bathroom's floor, colder than the office, is opened at its
-    // loop rather than the curve raised for it.
-    let one = scratch.path("one-circuit.toml");
-    std::fs::write(
-        &one,
-        "[targets]\ndefault = 20\n\"Living room\" = 21\nOffice = 20.5\nBedroom = 18.5\n\
-         Bathroom = 22\n\n[[run]]\nfirst_day = 2025-01-06\nlast_day = 2025-01-12\n\
-         heizkurve = { neigung = 1.4, niveau = 0 }\n",
-    )
-    .unwrap();
-    let mixed = scratch.path("mixed.html");
-    let stdout = succeeded(&hydronic_balancing(&db, &one, &mixed, &[]));
-    let run = line(&stdout, "run 1 ");
-    assert!(
-        run.contains("open the floor loop of Bathroom")
-            && run.contains("Office coldest radiator room against its target"),
-        "{run}"
-    );
-    let html = std::fs::read_to_string(&mixed).unwrap();
-    assert!(html.contains("heated from the floor on the same circuit as the radiators"));
-    assert!(!html.contains("Heizkurve · "), "one circuit, unnamed");
 }
 
 #[test]

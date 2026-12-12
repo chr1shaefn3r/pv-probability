@@ -8,7 +8,7 @@
 #     --runs tools/hydronic-balancing/balancing.example.toml
 #
 # A run is the days the conditions held: every valve and floor loop open, the interior
-# doors shut, no night setback, the heating curves left alone. Write a run down when you set it up, and
+# doors shut, no night setback, the heating curve left alone. Write a run down when you set it up, and
 # leave out its last_day while it is still going; the report reads it up to the last day on
 # record and says when the rooms have settled. Then write down the last day, make the
 # change the report suggests, and start the next run.
@@ -25,12 +25,10 @@
 # Niveau (-13 to +40 K) and, if it is not the 20 °C it comes set to, raumsoll - the normal
 # room temperature.
 #
-# A Vitotronic with more than one heating circuit has a curve for each. This house has its
-# radiators on the boiler's direct circuit and the floor heating of the kitchen and the
-# bathroom on a mixer circuit, so it lists both circuits, and every run gives both curves.
-# A circuit without rooms = [...] heats every room the others do not list. A house with
-# one circuit lists none, and gives each run one curve: heizkurve = { neigung, niveau }.
-# Which rooms are heated from the floor the rooms file says, with heating = "underfloor".
+# The rooms file says which rooms are heated from the floor, with heating = "underfloor".
+# This house's kitchen and bathroom are, fed from the radiators' curve through return
+# temperature limiters: the curve is read from the radiator rooms, and a floor is
+# throttled or opened at its loop.
 #
 # comment is for what was changed before the run, valve by valve, and anything else worth
 # knowing later. It is shown in the report as written, line breaks included.
@@ -42,54 +40,40 @@ Office = 20.5
 Bedroom = 18.5
 Bathroom = 22
 
-[[circuit]]
-name = "Radiators"   # the direct circuit, A1
-
-[[circuit]]
-name = "Underfloor"  # the mixer circuit, M2
-rooms = ["Kitchen", "Bathroom"]
-
 [[run]]
 first_day = 2025-01-06
 last_day = 2025-01-12
-heizkurve.Radiators = { neigung = 1.4, niveau = 0 }
-heizkurve.Underfloor = { neigung = 0.7, niveau = 0 }
+heizkurve = { neigung = 1.4, niveau = 0 }
 comment = """
-Everything as found: both curves as the installer left them, every thermostat head off and
-every valve insert at 6, fully open; every floor loop's actuator off and its flow meter fully
-open."""
+Everything as found: the curve as the installer left it, every thermostat head off and every
+valve insert at 6, fully open; every floor loop's actuator off and its flow meter fully open."""
 
 [[run]]
 first_day = 2025-01-15
 last_day = 2025-01-21
-heizkurve.Radiators = { neigung = 1.4, niveau = -4 }
-heizkurve.Underfloor = { neigung = 0.7, niveau = -2 }
+heizkurve = { neigung = 1.4, niveau = -4 }
 comment = """
-Niveau 0 to -4 on the radiators and 0 to -2 on the floors, as run 1 suggested.
+Niveau 0 to -4, as run 1 suggested.
 Inserts: bedroom 6 to 4, living room 6 to 5.5. Kitchen loop 3.0 to 2.7 l/min."""
 
 [[run]]
 first_day = 2025-01-24
 last_day = 2025-01-30
-heizkurve.Radiators = { neigung = 1.4, niveau = -4 }
-heizkurve.Underfloor = { neigung = 0.7, niveau = -2 }
+heizkurve = { neigung = 1.4, niveau = -4 }
 comment = """
 Inserts: bedroom 4 to 3.5, living room 5.5 to 4.5, as run 2 suggested."""
 
 [[run]]
 first_day = 2025-02-08
 last_day = 2025-02-14
-heizkurve.Radiators = { neigung = 1.4, niveau = -4 }
-heizkurve.Underfloor = { neigung = 0.7, niveau = -2 }
+heizkurve = { neigung = 1.4, niveau = -4 }
 comment = """
-Nothing changed: the same settings as run 3, on mild days, for the slope of the curves."""
+Nothing changed: the same settings as run 3, on mild days, for the slope of the curve."""
 
 [[run]]
 first_day = 2025-02-26
-heizkurve.Radiators = { neigung = 1.1, niveau = 2 }
-heizkurve.Underfloor = { neigung = 0.4, niveau = 4 }
+heizkurve = { neigung = 1.1, niveau = 2 }
 targets = { Bedroom = 17 }
 comment = """
-The curves the runs together asked for: radiators Neigung 1.4 to 1.1, Niveau -4 to +2;
-floors Neigung 0.7 to 0.4, Niveau -2 to +4.
+The curve the runs together asked for: Neigung 1.4 to 1.1, Niveau -4 to +2.
 We sleep cooler from now on: bedroom target 18.5 to 17, its insert 3.5 to 2."""

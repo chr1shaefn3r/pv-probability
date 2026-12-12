@@ -690,22 +690,21 @@ pub fn synthetic_room_celsius(setpoint: f64, outside: f64, rng: &mut Lcg) -> f64
 }
 
 /// The rooms of the synthetic house heated from the floor, in [`ROOMS`] order: the
-/// kitchen and the bathroom, on a mixer circuit of their own; the rest have radiators on
-/// the boiler's direct circuit.
+/// kitchen and the bathroom, fed from the same water as the radiators through return temperature
+/// limiters; the rest have radiators.
 pub const UNDERFLOOR: [bool; ROOMS.len()] = [false, true, false, false, true];
 
 /// One run of the synthetic house's hydronic balancing: the days every valve was open and
-/// the doors shut, the heating curves the boiler ran on, and how far each valve was opened.
+/// the doors shut, the heating curve the boiler ran on, and how far each valve was opened.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BalancingRun {
     /// The first day of the run, from 08:00 UTC: the morning the conditions were set up.
     pub first_day: &'static str,
     /// The last whole day of the run, or `None` for one still going at the end of the data.
     pub last_day: Option<&'static str>,
-    /// The radiator circuit's curve on the boiler: Viessmann's Neigung and Niveau.
-    pub radiators: (f64, f64),
-    /// The floor heating's mixer circuit's curve: Neigung and Niveau.
-    pub floors: (f64, f64),
+    /// The heating curve's slope and level on the boiler, Viessmann's Neigung and Niveau.
+    pub neigung: f64,
+    pub niveau: f64,
     /// The outside's daily mean over the run, in °C: the weather held steady for it.
     pub outside: f64,
     /// How much of its heating each room's valve or floor loop lets through, in [`ROOMS`]
@@ -720,59 +719,58 @@ pub const BALANCING: [BalancingRun; 5] = [
     BalancingRun {
         first_day: "2025-01-06",
         last_day: Some("2025-01-12"),
-        radiators: (1.4, 0.0),
-        floors: (0.7, 0.0),
+        neigung: 1.4,
+        niveau: 0.0,
         outside: -0.5,
         valves: [1.0; ROOMS.len()],
     },
     BalancingRun {
         first_day: "2025-01-15",
         last_day: Some("2025-01-21"),
-        radiators: (1.4, -4.0),
-        floors: (0.7, -2.0),
+        neigung: 1.4,
+        niveau: -4.0,
         outside: 0.0,
-        valves: [0.97, 0.9, 1.0, 0.89, 1.0],
+        valves: [0.97, 0.89, 1.0, 0.89, 1.0],
     },
     BalancingRun {
         first_day: "2025-01-24",
         last_day: Some("2025-01-30"),
-        radiators: (1.4, -4.0),
-        floors: (0.7, -2.0),
+        neigung: 1.4,
+        niveau: -4.0,
         outside: -0.5,
-        valves: [0.91, 0.9, 1.0, 0.84, 1.0],
+        valves: [0.91, 0.89, 1.0, 0.84, 1.0],
     },
     BalancingRun {
         first_day: "2025-02-08",
         last_day: Some("2025-02-14"),
-        radiators: (1.4, -4.0),
-        floors: (0.7, -2.0),
+        neigung: 1.4,
+        niveau: -4.0,
         outside: 7.0,
-        valves: [0.91, 0.9, 1.0, 0.84, 1.0],
+        valves: [0.91, 0.89, 1.0, 0.84, 1.0],
     },
     BalancingRun {
         first_day: "2025-02-26",
         last_day: None,
-        radiators: (1.1, 2.0),
-        floors: (0.4, 4.0),
+        neigung: 1.1,
+        niveau: 2.0,
         outside: 3.0,
-        valves: [0.91, 0.9, 1.0, 0.66, 1.0],
+        valves: [0.91, 0.89, 1.0, 0.66, 1.0],
     },
 ];
 
 /// How the synthetic house's heating suits its rooms, in [`ROOMS`] order: how far above
-/// its setpoint each room settles with its valve or loop fully open - a radiator on a
-/// heating curve of Neigung 1.2 and Niveau 0, a floor on one of 0.6 and 0, both at 0 °C
-/// outside - and the heat the household and the sun give it for free, as the kelvin it
-/// keeps the room above the outside on its own. The bedroom's radiator is far too big for
-/// it, the bathroom's floor a little small.
+/// its setpoint each room settles with its valve or loop fully open on a heating curve of
+/// Neigung 1.2 and Niveau 0 at 0 °C outside, and the heat the household and the sun give it
+/// for free, as the kelvin it keeps the room above the outside on its own. The bedroom's
+/// radiator is far too big for it, the bathroom's floor a little small.
 const EMITTERS: [(f64, f64); ROOMS.len()] =
-    [(1.0, 0.8), (0.6, 0.9), (-0.1, 0.8), (1.8, 0.7), (-0.3, 0.8)];
+    [(1.0, 0.8), (0.9, 0.9), (-0.1, 0.8), (1.8, 0.7), (-0.3, 0.8)];
 
 /// A radiator's output grows with the water's excess over the room to this power; a heated
 /// floor's to the second.
 const EXPONENTS: (f64, f64) = (1.3, 1.1);
-/// The heating's mean water temperature below its circuit's supply, in kelvin: a radiator's
-/// and a floor's, which runs a wider spread for its size.
+/// The heating's mean water temperature below the supply, in kelvin: a radiator's, and a
+/// floor's behind its return temperature limiter.
 const WATER_BELOW_SUPPLY: (f64, f64) = (1.0, 2.5);
 /// How long a room takes to close all but a third of the way to where it settles, in
 /// hours: behind a radiator in a masonry house, and on a floor whose screed holds the heat.
@@ -812,9 +810,9 @@ fn settled_room(ratio: f64, exponent: f64, gains: f64, water: f64, outside: f64)
     (low + high) / 2.0
 }
 
-/// The water each room's heating sees at `outside`, on curves `radiators` and `floors`.
-fn water(index: usize, radiators: (f64, f64), floors: (f64, f64), outside: f64) -> f64 {
-    let (neigung, niveau) = if UNDERFLOOR[index] { floors } else { radiators };
+/// The water room `index`'s heating sees at `outside`, on a curve of `neigung` and
+/// `niveau`.
+fn water(index: usize, neigung: f64, niveau: f64, outside: f64) -> f64 {
     vitotronic_supply(neigung, niveau, 20.0, outside) - by_heating(index, WATER_BELOW_SUPPLY)
 }
 
@@ -823,7 +821,7 @@ fn emitter_ratios() -> [f64; ROOMS.len()] {
     std::array::from_fn(|index| {
         let (above, gains) = EMITTERS[index];
         let room = ROOMS[index].3 + above;
-        let water = water(index, (1.2, 0.0), (0.6, 0.0), 0.0);
+        let water = water(index, 1.2, 0.0, 0.0);
         (room - gains) / (water - room).powf(by_heating(index, EXPONENTS))
     })
 }
@@ -836,7 +834,7 @@ pub fn balancing_rooms(run: &BalancingRun, outside: f64) -> [f64; ROOMS.len()] {
             ratios[index] * run.valves[index],
             by_heating(index, EXPONENTS),
             EMITTERS[index].1,
-            water(index, run.radiators, run.floors, outside),
+            water(index, run.neigung, run.niveau, outside),
             outside,
         )
     })
@@ -1162,13 +1160,13 @@ mod tests {
 
     #[test]
     fn a_balancing_run_settles_the_rooms_where_their_heating_puts_them() {
-        // Every valve and loop open, the radiators on Neigung 1.2 and the floors on 0.6, both
-        // at Niveau 0 and 0 °C: each room as EMITTERS says.
+        // Every valve and loop open on Neigung 1.2 and Niveau 0 at 0 °C: each room as
+        // EMITTERS says.
         let open = BalancingRun {
             first_day: "2025-01-06",
             last_day: None,
-            radiators: (1.2, 0.0),
-            floors: (0.6, 0.0),
+            neigung: 1.2,
+            niveau: 0.0,
             outside: 0.0,
             valves: [1.0; ROOMS.len()],
         };
@@ -1179,22 +1177,15 @@ mod tests {
                 "{index}"
             );
         }
-        // A lower radiator curve cools the radiator rooms and leaves the floors alone; a
-        // throttled valve cools only its own room.
+        // A lower curve cools every room, a throttled valve only its own.
         let lower = balancing_rooms(
             &BalancingRun {
-                radiators: (1.2, -3.0),
+                niveau: -3.0,
                 ..open
             },
             0.0,
         );
-        for index in 0..ROOMS.len() {
-            if UNDERFLOOR[index] {
-                assert_eq!(lower[index], rooms[index], "{index}");
-            } else {
-                assert!(lower[index] < rooms[index], "{index}");
-            }
-        }
+        assert!(lower.iter().zip(&rooms).all(|(lower, room)| lower < room));
         let mut valves = [1.0; ROOMS.len()];
         valves[3] = 0.7;
         let throttled = balancing_rooms(&BalancingRun { valves, ..open }, 0.0);

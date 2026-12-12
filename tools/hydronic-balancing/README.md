@@ -6,28 +6,27 @@ days of steady weather. The rooms then settle where their radiators and floors p
 and how far apart they settle says everything:
 
 * **The spread** between the rooms is what the valves are for. With everything open, the
-  room that settles coldest against its target is the one the heating has to reach - the
-  reference room. Every room that settles warmer than it gets throttled, the furthest
-  first - a radiator at its valve, a floor at its loop on the manifold - until they all
-  settle together.
+  radiator room that settles coldest against its target is the one the heating has to
+  reach - the reference room. Every room that settles warmer than it gets throttled, the
+  furthest first - a radiator at its valve, a floor at its loop on the manifold - until they
+  all settle together.
 * **The level** they settle at together is what the heating curve is for. If even the
   reference room, fully open, settles above its target, the curve gives more than the
   rooms need; below it, too little.
 
 `hydronic-balancing` reads every room's thermometer from a Home Assistant recorder
 database over the days of each run, and says both: what to throttle, and where the heating
-curve of a Viessmann Vitotronic should go - every heating circuit's on its own, where the
-radiators and the floor heating have a curve each. Runs at different outside temperatures
-together tell each curve's slope as well as its level. You keep the record - the days, the
-curves, every room's target and what was changed - in a [runs file](#the-runs-file) beside
-the rooms file, and the report reads it back run by run.
+curve of a Viessmann Vitotronic should go. Runs at different outside temperatures together
+tell the curve's slope as well as its level. You keep the record - the days, the curve,
+every room's target and what was changed - in a [runs file](#the-runs-file) beside the
+rooms file, and the report reads it back run by run.
 
-![The runs at a glance, each circuit on a row, and the first run's radiators: every room against its target, the coldest marked, and what to throttle](docs/example-light.png)
+![The runs at a glance, and what the first run says: throttle the bedroom, the living room and the kitchen's floor, and lower the Niveau](docs/example-light.png)
 
 *(From the synthetic [demo database](../../README.md#quick-start) with 790 days: a
-two-storey house with radiators on the boiler's direct circuit and floor heating in the
-kitchen and the bathroom on a mixer circuit, balanced over five runs in January and
-February 2025. Made up - but the reading is the real one.)*
+two-storey house with radiators, and floor heating in the kitchen and the bathroom on the
+same curve, balanced over five runs in January and February 2025. Made up - but the
+reading is the real one.)*
 
 It is one of the [Home Assistant energy analyzer](../../README.md) tools: see there for
 [getting the database](../../README.md#getting-the-database), [finding the right
@@ -44,28 +43,17 @@ hydronic-balancing --db ha.db --outside-entity sensor.outdoor_temperature \
 ```
 
 ```
-wrote hydronic-balancing.html: 5 runs, 4 settled, 95 kB, 4.11ms
-run 1 (6 to 12 January 2025): settled over 4 days at -0.5 °C outside
-  Radiators: spread 1.9 K: throttle Bedroom and Living room; Office coldest against its target at +2.2 K: Niveau 0 to -4
-  Underfloor: spread 0.8 K: throttle Kitchen; Bathroom coldest against its target at +1.2 K: Niveau 0 to -2
-run 2 (15 to 21 January 2025): settled over 6 days at 0.1 °C outside
-  Radiators: spread 0.7 K: throttle Living room and Bedroom; Office coldest against its target at +0.1 K: the curve fits
-  Underfloor: spread 0.2 K: balanced; Bathroom coldest against its target at -0.1 K: the curve fits
-run 3 (24 to 30 January 2025): settled over 7 days at -0.5 °C outside
-  Radiators: spread 0.2 K: balanced; Office coldest against its target at +0.2 K: the curve fits
-  Underfloor: spread 0.1 K: balanced; Bathroom coldest against its target at 0.0 K: the curve fits
-run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside
-  Radiators: spread 1.0 K: throttle Bedroom; Living room coldest against its target at -1.0 K: Niveau -4 to -2
-  Underfloor: spread 0.9 K: throttle Kitchen; Bathroom coldest against its target at -1.4 K: Niveau -2 to 0
+wrote hydronic-balancing.html: 5 runs, 4 settled, 72 kB, 6.16ms
+run 1 (6 to 12 January 2025): settled over 3 days at -0.5 °C outside - spread 2.2 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +2.2 K: Niveau 0 to -4
+run 2 (15 to 21 January 2025): settled over 6 days at 0.1 °C outside - spread 0.9 K: throttle Living room and Bedroom; Office coldest radiator room against its target at +0.1 K: the curve fits
+run 3 (24 to 30 January 2025): settled over 7 days at -0.5 °C outside - spread 0.4 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
+run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside - spread 1.3 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
 run 5 (from 26 February 2025): not settled yet - Bedroom -1.2 K from 26 Feb to 28 Feb
-heizkurve Radiators: Neigung 1.1, Niveau +2 - runs 1, 2, 3 and 4 (8.2 K apart outside) ask for Neigung 1.1, Niveau +2
-heizkurve Underfloor: Neigung 0.4, Niveau +4 - runs 1, 2, 3 and 4 (8.2 K apart outside) ask for Neigung 0.4, Niveau +4
+heizkurve: Neigung 1.1, Niveau +2 - runs 1, 2, 3 and 4 (8.2 K apart outside) ask for Neigung 1.1, Niveau +2
 covers 2025-01-06 to 2025-03-01 (55 days): 55 days observed (54 of them full days), no outage over 24 h
 
 open /home/you/hydronic-balancing.html
 ```
-
-With one heating circuit, each run is a single line instead.
 
 Run it every day of a run, on a fresh copy of the database: until the rooms have settled
 the report says which are still moving and by how much, and once they have, what the run
@@ -73,23 +61,23 @@ says.
 
 The report has, from the top:
 
-* **Runs**: every run in one table, each circuit on a row - its days, the outside, how many
-  settled days it was read over, the circuit's curve, its reference room against its
-  target, the spread, and what to do next.
-* **One panel per run**, in the file's order: its comment as written, every circuit's
-  curve and the supply it gave, and the outside; then for each circuit two verdicts side by
-  side - **Spread**, for the valves and loops, and **Heizkurve**, for the curve - and a
-  chart of every room against its target, the reference room's line dashed and the band
-  within the tolerance of it shaded. A bar reaching past the band is a valve or a loop to
-  set; hovering a bar says by how much. The table below it gives the same in figures, and
-  every day of the run opens below that, each room's daily mean against its target.
-* **Heizkurve**, one per circuit: the curve the runs together ask for, drawn against the
-  curves they ran on, with what each run gave and what it needed.
+* **Runs**: every run in one table - its days, its curve, the outside, how many settled
+  days it was read over, the reference room against its target, the spread, and what to do
+  next.
+* **One panel per run**, in the file's order: its comment as written, the curve, the supply
+  it gave and the outside; then two verdicts side by side - **Spread**, for the valves and
+  loops, and **Heizkurve**, for the curve - and a chart of every room against its target,
+  the reference room's line dashed and the band within the tolerance of it shaded. A bar
+  reaching past the band is a valve or a loop to set; hovering a bar says by how much. The
+  table below it gives the same in figures, and every day of the run opens below that, each
+  room's daily mean against its target.
+* **Heizkurve**: the curve the runs together ask for, drawn against the curves they ran on,
+  with what each run gave and what it needed.
 * **Before every run**: what every run has to make sure of, so that its rooms say
-  something about the valves and the curves and nothing else.
+  something about the valves and the curve and nothing else.
 * **History**: what the outside thermometer covered over the runs.
 
-![A mild run, both circuits: every room below its target, both curves giving too little, and the note that a mild run is for the curve rather than the valves](docs/mild-run-light.png)
+![A mild run: every room below its target, the curve giving too little, and the note that a mild run is for the curve rather than the valves](docs/mild-run-light.png)
 
 ## Radiators and floors
 
@@ -103,24 +91,25 @@ rooms = [
 ```
 
 A room with both - a bathroom floor and a towel radiator - takes the one that does most of
-the heating. A floor changes three things:
+the heating. Floors fed from the same curve as the radiators - through return temperature
+limiters, say - change four things:
 
-* **It is set at its loop.** Throttling a floor means turning down its loop's flow meter on
-  the manifold, and the report says so; the reference room of a floor circuit keeps its
-  loop fully open.
+* **The curve follows the radiators.** The reference room is the coldest radiator room: a
+  floor's temperature is set at its loop or its limiter rather than by the curve, so the
+  curve is not raised for one.
+* **A floor is set at its loop.** Throttling a floor means turning down its loop's flow
+  meter on the manifold, and a floor more than the tolerance colder than the reference is
+  opened further there; the report says which.
 * **It settles slowly.** A screed holds days of heat, so a floor drifts on - a little each
   day - long after a radiator has settled. A run with a floor in it is read over three days
   that agree rather than two, and wants a week.
-* **It follows the water nearly in step.** What the reference room needed from the curve
-  is worked out with the floor's exponent, about 1.1, rather than a radiator's 1.3.
+* **It follows the water nearly in step.** What a floor needed from the curve is worked out
+  with its exponent, about 1.1, rather than a radiator's 1.3.
 
-Where the floors are fed from the radiators' circuit - through return temperature
-limiters, say, or all on one curve - the curve follows the radiators: the reference room is
-the coldest radiator room, and a floor that settles colder than it is opened further at
-its loop rather than the curve raised for it. Where the floors have a circuit of their own,
-say so in the runs file.
+A house heated from the floor alone has no radiator to follow: its reference room is then
+the coldest floor.
 
-![The floor heating's circuit in the first run: the kitchen 0.8 K above the bathroom, throttled at its loop's flow meter, and the mixer circuit's curve lowered](docs/floors-light.png)
+![The first run's rooms, floors among the radiators: the kitchen's floor throttled at its loop, the bathroom's as it is](docs/floors-light.png)
 
 ## The runs file
 
@@ -138,7 +127,8 @@ first_day = 2025-01-06
 last_day = 2025-01-12
 heizkurve = { neigung = 1.4, niveau = 0 }
 comment = """
-Everything as found: every thermostat head off and every valve insert at 6, fully open."""
+Everything as found: every thermostat head off and every valve insert at 6, fully open;
+every floor loop's actuator off and its flow meter fully open."""
 
 [[run]]
 first_day = 2025-01-15
@@ -146,7 +136,7 @@ heizkurve = { neigung = 1.4, niveau = -4 }
 targets = { Bedroom = 18 }
 comment = """
 Niveau 0 to -4, as run 1 suggested.
-Inserts: bedroom 6 to 4, living room 6 to 5."""
+Inserts: bedroom 6 to 4, living room 6 to 5.5. Kitchen loop 3.0 to 2.7 l/min."""
 ```
 
 * **`first_day`** and **`last_day`**: the days the conditions held, both included. The last
@@ -163,41 +153,14 @@ Inserts: bedroom 6 to 4, living room 6 to 5."""
 * **`comment`**: what was changed before the run, valve by valve and loop by loop, and
   anything else worth knowing later. The report shows it as written, line breaks included.
 
-### Heating circuits
-
-A Vitotronic with more than one heating circuit - the radiators on its direct circuit, the
-floor heating on a mixer circuit - has a curve for each. List the circuits and the rooms
-each heats, and give every run each circuit's curve by its name:
-
-```toml
-[[circuit]]
-name = "Radiators"   # the direct circuit, A1
-
-[[circuit]]
-name = "Underfloor"  # the mixer circuit, M2
-rooms = ["Kitchen", "Bathroom"]
-
-[[run]]
-first_day = 2025-01-06
-last_day = 2025-01-12
-heizkurve.Radiators = { neigung = 1.4, niveau = 0 }
-heizkurve.Underfloor = { neigung = 0.7, niveau = 0 }
-```
-
-A circuit that leaves out `rooms` heats every room no other circuit lists; a room is named
-as in `[targets]`, or as `"First floor / Bathroom"` where two floors have one. Each circuit
-is then read on its own - its own reference room, spread and curve - and the Heizkurve
-section suggests a curve for each. Without any `[[circuit]]`, one circuit heats every room.
-
-[`balancing.example.toml`](balancing.example.toml) is a complete one with two circuits,
-matching the demo database. Mistakes are named rather than guessed around: an unknown key,
-a room the rooms file does not have, a room without a target or on no circuit or on two, a
-run without a curve for every circuit, a curve no Vitotronic can be set to, runs out of
-order or overlapping, and a run without a `last_day` that is not the last all stop the tool
-with the run, circuit or room named in the message.
+[`balancing.example.toml`](balancing.example.toml) is a complete one, matching the demo
+database. Mistakes are named rather than guessed around: an unknown key, a room the rooms
+file does not have, a room without a target, a curve no Vitotronic can be set to, runs out
+of order or overlapping, and a run without a `last_day` that is not the last all stop the
+tool with the run or the room named in the message.
 
 The tool never knows how far a valve is open - only you do, so write it in the comment. It
-assumes the reference room's valve or loop stays fully open, and says so.
+assumes the reference room's valve stays fully open, and says so.
 
 ## How a run is read
 
@@ -210,14 +173,13 @@ assumes the reference room's valve or loop stays fully open, and says so.
   room's daily mean stayed within `--settled-within` (0.4 K): two days at least, three with
   a floor in it. Until then the run is "not settled yet", and the report names the rooms
   still moving and how far they moved over those days.
-* **Each circuit's reference room is its coldest against its target** - its coldest
-  radiator room, where it heats floors as well. The spread is how far apart its rooms
-  settled. A room more than `--tolerance` (0.5 K) above the reference is throttled, the
-  furthest first, a floor more than that below it opened further, and the circuit is
-  balanced when none is. A reference room 1.5 K or more below the next coldest is worth a
-  look before the curve is raised for it alone: a radiator not bled or not hot all over, a
-  loop not bled or its actuator shut, or heating too small for its room.
-* **A curve fits when its reference room is within the tolerance of its target.**
+* **The reference room is the coldest radiator room against its target.** The spread is
+  how far apart the rooms settled. A room more than `--tolerance` (0.5 K) above the
+  reference is throttled, the furthest first, a floor more than that below it opened
+  further, and the run is balanced when none is. A reference room 1.5 K or more below the
+  next coldest radiator room is worth a look before the curve is raised for it alone: a
+  radiator not bled, not hot all over, or too small for its room.
+* **The curve fits when the reference room is within the tolerance of its target.**
   Otherwise the report gives the Niveau change, in whole kelvin as the boiler takes it,
   that would have put the reference room on its target - and the Raumsoll change that moves
   the supply as far.
@@ -231,7 +193,7 @@ assumes the reference room's valve or loop stays fully open, and says so.
   the weather a day or more behind. A run milder than 5 °C is noted too, where it calls for
   throttling: the spread between rooms shifts with the weather, a room kept cooler running
   warmer in the mild, and the valves have to suit the cold. A mild run is worth most for
-  the curves' slopes.
+  the curve's slope.
 
 ## The heating curve
 
@@ -246,25 +208,23 @@ supply = Raumsoll + Niveau - Neigung · Δ · (1.4347 + 0.021 · Δ + 247.9·10�
 At 0 °C outside and the factory settings - Neigung 1.4, Niveau 0, Raumsoll 20 °C - that is
 about 51 °C, and at -10 °C about 63 °C. The Niveau moves the whole curve up or down alike;
 the Neigung turns it about the Raumsoll, so it decides how much more the cold days get
-than the mild ones. Floor heating wants far less: a Neigung of 0.3 to 0.8 is usual.
+than the mild ones.
 
-Every settled run is a point for each circuit: at its outside temperature, the supply that
-would have put the circuit's reference room on its target - the reference room of the
-first run, whose valve or loop stays open throughout. Runs that lie at least 5 K apart
-outside give a curve through those points by least squares - a Neigung to a tenth and a
-Niveau to a kelvin, as the boiler takes them. Fewer give the level only: the Neigung set
-now, with the Niveau that meets the latest run's need. Where another room settled more
-than the tolerance below the reference in a run, the report says so; only a run without
-the reference room on record is left out.
+Every settled run is a point: at its outside temperature, the supply that would have put
+the reference room on its target - the reference room of the first run, whose valve stays
+open throughout. Runs that lie at least 5 K apart outside give a curve through those points
+by least squares - a Neigung to a tenth and a Niveau to a kelvin, as the boiler takes them.
+Fewer give the level only: the Neigung set now, with the Niveau that meets the latest run's
+need. Where another room settled more than the tolerance below the reference in a run, the
+report says so; only a run without the reference room on record is left out.
 
-![The floor heating's curve the runs ask for, against the ones it ran on, with what each run gave and needed](docs/curve-light.png)
+![The heating curve the runs ask for, against the ones they ran on, with what each run gave and needed](docs/curve-light.png)
 
 Raising the Niveau and lowering it are not the only answer: a reference room needing more
 in the mild than the cold provides is a curve too steep, and lowering the Niveau to make
-up for it leaves the rooms cold in mild weather. That is what the demo house shows on both
-circuits: run 3 fits at -0.5 °C, run 4 at 7.6 °C on the same curves is short, and the runs
-together ask for flatter ones - the radiators Neigung 1.1 and Niveau +2 instead of 1.4 and
--4, the floors 0.4 and +4 instead of 0.7 and -2.
+up for it leaves the rooms cold in mild weather. That is what the demo house shows: run 3
+fits at -0.5 °C on Neigung 1.4 and Niveau -4, run 4 at 7.6 °C on the same curve is 1 K
+short, and the runs together ask for Neigung 1.1 and Niveau +2.
 
 ## Before every run
 
@@ -279,7 +239,7 @@ to note anything that did not hold:
 2. **Interior doors shut**, so a warm room cannot heat the one next to it.
 3. **No night setback.** The boiler on permanent normal heating, no reduced phases, no
    holiday programme, and no room thermostat steering it.
-4. **Every heating curve as written down**, from the first day to the last.
+4. **The heating curve as written down**, from the first day to the last.
 5. **Windows shut, nothing else heating**: no stove, fan heater or open oven.
 6. **Steady weather**, best cold and overcast: sun through a south window warms that room
    and not the rest.
@@ -298,8 +258,8 @@ to note anything that did not hold:
 |---|---|---|
 | `--outside-entity <ID>` | required | The outdoor thermometer, e.g. `sensor.outdoor_temperature` |
 | `--rooms <FILE>` | required | The [rooms file](../heating-energy/README.md#the-rooms-file): floors, rooms, their thermometers, and which are heated from the floor |
-| `--runs <FILE>` | required | The [runs file](#the-runs-file): every run's days, curves, targets and comment, and the heating circuits |
-| `--tolerance <K>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far a reference room may sit from its target before the curve should move |
+| `--runs <FILE>` | required | The [runs file](#the-runs-file): every run's days, curve, targets and comment |
+| `--tolerance <K>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far the reference room may sit from its target before the curve should move |
 | `--settled-within <K>` | `0.4` | How far a room's daily means may stray over the days a run is read over |
 | `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover for the day to count |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
@@ -318,12 +278,11 @@ thermometer in the same room for every run.
 
 ## Limits
 
+* **One heating curve.** Every room is read against the one curve the runs file records.
 * **The supply the curve asks for, not the one delivered.** The tool works the supply out
   from the curve recorded for the run, not from the boiler, so a boiler that cannot reach
-  it - or a mixing valve that will not open - shows up as a curve that seems to give too
-  little.
-* **A floor on the radiators' circuit is judged against the radiators.** Its return
-  temperature limiter or loop sets it, not the curve; the report says which way to turn it,
-  not how far.
+  it shows up as a curve that seems to give too little.
+* **A floor is judged against the radiators.** Its return temperature limiter or loop sets
+  it, not the curve; the report says which way to turn it, not how far.
 * **A room with two kinds of heating counts as one.** Name the one that does most of the
   heating.

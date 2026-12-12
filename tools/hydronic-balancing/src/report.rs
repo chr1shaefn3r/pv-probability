@@ -1,5 +1,5 @@
 //! The balancing report: every run, one after the other, what it says about the spread
-//! between the rooms and the level of each heating curve, the curves the runs ask for, and
+//! between the rooms and the level of the heating curve, the curve the runs ask for, and
 //! what every run has to make sure of - as one self-contained HTML file.
 
 use std::fmt::Write as _;
@@ -15,19 +15,16 @@ use ha_report::layout::{
 use ha_rooms::rooms::{Heating, House};
 
 use crate::analysis::{
-    CircuitReading, CurveReading, MILD, MIN_OUTSIDE_SPREAD, MIN_SETTLED_DAYS_UNDERFLOOR, Point,
-    RunResult, STEADY_OUTSIDE, Settings, Settled, Status, Suggestion,
+    CurveReading, MILD, MIN_OUTSIDE_SPREAD, MIN_SETTLED_DAYS_UNDERFLOOR, Point, RunResult,
+    STEADY_OUTSIDE, Settings, Settled, Status, Suggestion,
 };
 use crate::curve::{self, Heizkurve, format_neigung, format_niveau};
-use crate::runs::Circuit;
 
 /// Everything the page needs beyond the runs themselves.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReportOptions {
     pub outside_entity: String,
     pub house: House,
-    /// The heating circuits, each with a curve of its own, as the runs file has them.
-    pub circuits: Vec<Circuit>,
     /// Facts about the run of the tool: files, source table, timezone, dates.
     pub metadata: Vec<(String, String)>,
     /// What the outside thermometer covered over the runs.
@@ -80,11 +77,6 @@ impl ReportOptions {
             .collect()
     }
 
-    /// Whether the page shows more than one heating circuit.
-    fn several(&self) -> bool {
-        self.circuits.len() > 1
-    }
-
     /// Whether any room is heated from the floor.
     fn floors(&self) -> bool {
         self.house
@@ -92,19 +84,30 @@ impl ReportOptions {
             .any(|(_, room)| room.heating == Heating::Underfloor)
     }
 
-    /// Whether `circuit` heats radiators and floors alike.
-    fn mixed(&self, circuit: usize) -> bool {
-        let heating: Vec<Heating> = self.rooms().iter().map(|room| room.heating).collect();
-        let rooms = &self.circuits[circuit].rooms;
-        rooms.iter().any(|room| heating[*room] == Heating::Radiator)
-            && rooms
-                .iter()
-                .any(|room| heating[*room] == Heating::Underfloor)
+    /// Whether any room has radiators.
+    fn radiators(&self) -> bool {
+        self.house
+            .rooms()
+            .any(|(_, room)| room.heating == Heating::Radiator)
+    }
+
+    /// Whether the house heats radiators and floors alike.
+    fn mixed(&self) -> bool {
+        self.floors() && self.radiators()
+    }
+
+    /// What every room's heating is set at, together: `valve`, `loop`, `valve and loop`.
+    fn valves(&self) -> &'static str {
+        match (self.radiators(), self.floors()) {
+            (true, true) => "valve and loop",
+            (false, true) => "loop",
+            _ => "valve",
+        }
     }
 }
 
-/// How the reference room of a circuit is named: the coldest against its target, of the
-/// radiator rooms where the circuit heats floors too.
+/// How the reference room is named: the coldest against its target, of the radiator rooms
+/// where the house heats floors too.
 fn coldest(mixed: bool) -> &'static str {
     if mixed {
         "the coldest radiator room against its target"
@@ -114,28 +117,27 @@ fn coldest(mixed: bool) -> &'static str {
 }
 
 /// Render the complete HTML document.
-pub fn page(results: &[RunResult], curves: &[CurveReading], options: &ReportOptions) -> String {
+pub fn page(
+    results: &[RunResult],
+    curve: Option<&CurveReading>,
+    options: &ReportOptions,
+) -> String {
     let mut body = String::with_capacity(64 * 1024);
     body.push_str(&metadata_list(&options.metadata));
     body.push_str(&overview(results, options));
-    // Once the runs together tell a curve's slope, a run's own level is only part of it.
-    let together: Vec<bool> = (0..options.circuits.len())
-        .map(|circuit| {
-            curves.iter().any(|curve| {
-                curve.circuit == circuit && matches!(curve.suggestion, Suggestion::Fit { .. })
-            })
-        })
-        .collect();
+    // Once the runs together tell the curve's slope, a run's own level is only part of it.
+    let together = matches!(
+        curve.map(|curve| &curve.suggestion),
+        Some(Suggestion::Fit { .. })
+    );
     for result in results {
-        body.push_str(&run_section(result, options, &together));
+        body.push_str(&run_section(result, options, together));
     }
-    if curves.is_empty() {
-        body.push_str(
+    match curve {
+        Some(curve) => body.push_str(&curve_section(curve, options)),
+        None => body.push_str(
             "<section class=\"panel curve\"><h2>Heizkurve</h2><p>No run yet.</p></section>",
-        );
-    }
-    for curve in curves {
-        body.push_str(&curve_section(curve, options));
+        ),
     }
     body.push_str(&checklist(options));
     if let Some(coverage) = &options.coverage {
@@ -164,45 +166,28 @@ pub fn page(results: &[RunResult], curves: &[CurveReading], options: &ReportOpti
             stylesheet: &stylesheet(),
             defs: "",
             footer: "A room settles where its radiator or its floor gives off what it loses: the \
-                     curve moves every room on its circuit alike, a valve only its own. Generated \
-                     by hydronic-balancing from a Home Assistant recorder database.",
+                     curve moves every room alike, a valve only its own. Generated by \
+                     hydronic-balancing from a Home Assistant recorder database.",
         },
         &body,
     )
 }
 
-/// Every run in one table: where it stood and what it asked for, a row per circuit.
+/// Every run in one table: where it stood and what it asked for.
 fn overview(results: &[RunResult], options: &ReportOptions) -> String {
     let rooms = options.rooms();
-    let several = options.several();
-    let span = options.circuits.len();
-    let mut html = format!(
+    let mut html = String::from(
         "<section class=\"panel overview\"><h2>Runs</h2><div class=\"table-scroll\"><table>\
          <caption>Every run in the runs file, in its order. Each is read over its last days on \
-         which the rooms had settled{}.</caption><thead><tr><th scope=\"col\">Run</th>\
-         <th scope=\"col\" class=\"text\">Days</th><th scope=\"col\">Outside</th>\
-         <th scope=\"col\" class=\"text\">Read over</th>{}<th scope=\"col\" class=\"text\">\
-         Heizkurve</th><th scope=\"col\" class=\"text\">Coldest against its target</th>\
-         <th scope=\"col\">Spread</th><th scope=\"col\" class=\"text\">Next</th></tr></thead>",
-        if several {
-            ", each circuit on a row"
-        } else {
-            ""
-        },
-        if several {
-            "<th scope=\"col\" class=\"text\">Circuit</th>"
-        } else {
-            ""
-        }
+         which the rooms had settled.</caption><thead><tr><th scope=\"col\">Run</th>\
+         <th scope=\"col\" class=\"text\">Days</th><th scope=\"col\" class=\"text\">Heizkurve\
+         </th><th scope=\"col\">Outside</th><th scope=\"col\" class=\"text\">Read over</th>\
+         <th scope=\"col\" class=\"text\">Coldest against its target</th><th scope=\"col\">\
+         Spread</th><th scope=\"col\" class=\"text\">Next</th></tr></thead><tbody>",
     );
     for result in results {
         let run = &result.run;
-        let rowspan = if several {
-            format!(" rowspan=\"{span}\"")
-        } else {
-            String::new()
-        };
-        let (outside, read) = match &result.settled {
+        let (outside, read, coldest, spread, next) = match &result.settled {
             Some(settled) => (
                 table_celsius(settled.outside),
                 format!(
@@ -210,6 +195,13 @@ fn overview(results: &[RunResult], options: &ReportOptions) -> String {
                     settled.days,
                     if settled.days == 1 { "" } else { "s" }
                 ),
+                format!(
+                    "{} {}",
+                    rooms[settled.reference].name,
+                    format_kelvin(-settled.curve.rooms)
+                ),
+                format_spread(settled.spread),
+                next_steps(settled, run.heizkurve),
             ),
             None => (
                 result
@@ -217,116 +209,61 @@ fn overview(results: &[RunResult], options: &ReportOptions) -> String {
                     .last()
                     .map_or_else(|| "-".to_string(), |day| table_celsius(day.outside)),
                 status_word(&result.status).to_string(),
+                "-".to_string(),
+                "-".to_string(),
+                match result.status {
+                    Status::Settling { .. } | Status::TooShort if result.record_ends.is_some() => {
+                        "keep the conditions".to_string()
+                    }
+                    Status::Settling { .. } | Status::TooShort => "repeat it, longer".to_string(),
+                    _ => "-".to_string(),
+                },
             ),
         };
-        if several || result.run.number == results[0].run.number {
-            html.push_str(if several {
-                "<tbody class=\"run-rows\">"
-            } else {
-                "<tbody>"
-            });
-        }
-        for (index, circuit) in options.circuits.iter().enumerate() {
-            html.push_str("<tr>");
-            if index == 0 {
-                let _ = write!(
-                    html,
-                    "<th scope=\"row\"{rowspan}><a href=\"#run-{}\">{}</a></th><td class=\"text\"\
-                     {rowspan}>{}</td><td{rowspan}>{}</td><td class=\"text\"{rowspan}>{}</td>",
-                    run.number,
-                    escape(&run.label()),
-                    escape(&short_range(run.first_day, run.last_day)),
-                    escape(&outside),
-                    escape(&read)
-                );
-            }
-            if several {
-                let _ = write!(html, "<td class=\"text\">{}</td>", escape(&circuit.name));
-            }
-            let heizkurve = run.heizkurven[index];
-            let _ = write!(
-                html,
-                "<td class=\"text\">{}</td>",
-                escape(&format!(
-                    "{} / {}",
-                    format_neigung(heizkurve.neigung),
-                    format_niveau(heizkurve.niveau)
-                ))
-            );
-            let reading = result
-                .settled
-                .as_ref()
-                .and_then(|settled| settled.circuits[index].as_ref());
-            match (&result.settled, reading) {
-                (Some(_), Some(reading)) => {
-                    let _ = write!(
-                        html,
-                        "<td class=\"text\">{}</td><td>{}</td><td class=\"text\">{}</td>",
-                        escape(&format!(
-                            "{} {}",
-                            rooms[reading.reference].name,
-                            format_kelvin(-reading.curve.rooms)
-                        )),
-                        escape(&format_spread(reading.spread)),
-                        escape(&next_steps(reading, heizkurve))
-                    );
-                }
-                (Some(_), None) => {
-                    html.push_str(
-                        "<td class=\"text\">not recorded</td><td>-</td><td class=\"text\">-</td>",
-                    );
-                }
-                (None, _) if index == 0 => {
-                    let next = match result.status {
-                        Status::Settling { .. } | Status::TooShort
-                            if result.record_ends.is_some() =>
-                        {
-                            "keep the conditions"
-                        }
-                        Status::Settling { .. } | Status::TooShort => "repeat it, longer",
-                        _ => "-",
-                    };
-                    let _ = write!(
-                        html,
-                        "<td class=\"text\"{rowspan}>-</td><td{rowspan}>-</td><td class=\"text\"\
-                         {rowspan}>{next}</td>"
-                    );
-                }
-                (None, _) => {}
-            }
-            html.push_str("</tr>");
-        }
-        if several {
-            html.push_str("</tbody>");
-        }
-    }
-    if !several {
-        html.push_str("</tbody>");
+        let _ = write!(
+            html,
+            "<tr><th scope=\"row\"><a href=\"#run-{}\">{}</a></th><td class=\"text\">{}</td>\
+             <td class=\"text\">{}</td><td>{}</td><td class=\"text\">{}</td>\
+             <td class=\"text\">{}</td><td>{}</td><td class=\"text\">{}</td></tr>",
+            run.number,
+            escape(&run.label()),
+            escape(&short_range(run.first_day, run.last_day)),
+            escape(&format!(
+                "{} / {}",
+                format_neigung(run.heizkurve.neigung),
+                format_niveau(run.heizkurve.niveau)
+            )),
+            escape(&outside),
+            escape(&read),
+            escape(&coldest),
+            escape(&spread),
+            escape(&next)
+        );
     }
     html.push_str(
-        "</table></div><p class=\"note\">Heizkurve is Neigung / Niveau. Spread is how far apart \
-         the rooms of a circuit settled against their targets.</p></section>",
+        "</tbody></table></div><p class=\"note\">Heizkurve is Neigung / Niveau. Spread is how far \
+         apart the rooms settled against their targets.</p></section>",
     );
     html
 }
 
-/// What a circuit's reading asks for, in a few words.
-fn next_steps(reading: &CircuitReading, heizkurve: Heizkurve) -> String {
+/// What a settled run asks for, in a few words.
+fn next_steps(settled: &Settled, heizkurve: Heizkurve) -> String {
     let mut steps = Vec::new();
-    if !reading.curve.fits {
-        let niveau = curve::round_niveau(heizkurve.niveau + reading.curve.niveau);
+    if !settled.curve.fits {
+        let niveau = curve::round_niveau(heizkurve.niveau + settled.curve.niveau);
         steps.push(if niveau != heizkurve.niveau {
             format!("Niveau {}", format_niveau(niveau))
         } else {
-            format!("Raumsoll {}", format_kelvin(reading.curve.raumsoll))
+            format!("Raumsoll {}", format_kelvin(settled.curve.raumsoll))
         });
     }
-    match reading.throttle.len() {
+    match settled.throttle.len() {
         0 => {}
         1 => steps.push("throttle 1 room".to_string()),
         count => steps.push(format!("throttle {count} rooms")),
     }
-    match reading.open.len() {
+    match settled.open.len() {
         0 => {}
         1 => steps.push("open 1 floor loop".to_string()),
         count => steps.push(format!("open {count} floor loops")),
@@ -347,8 +284,8 @@ fn status_word(status: &Status) -> &'static str {
     }
 }
 
-/// One run: its record, what each circuit says, its charts, its rooms and its days.
-fn run_section(result: &RunResult, options: &ReportOptions, together: &[bool]) -> String {
+/// One run: its record, what it says, its chart, its rooms and its days.
+fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> String {
     let run = &result.run;
     let rooms = options.rooms();
     let still_going = result.record_ends.is_some();
@@ -375,35 +312,26 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: &[bool]) -
         );
     }
 
-    // The record: every circuit's curve and what it gave, the outside, the days read.
-    let mut facts = Vec::new();
-    for (index, circuit) in options.circuits.iter().enumerate() {
-        let heizkurve = run.heizkurven[index];
-        let supply = result
-            .settled
-            .as_ref()
-            .and_then(|settled| settled.circuits[index].as_ref())
-            .map(|reading| format!(" · supply about {}", format_celsius(reading.supply.round())))
-            .unwrap_or_default();
-        facts.push((
-            if options.several() {
-                format!("Heizkurve · {}", circuit.name)
+    // The record: the curve and what it gave, the outside, the days read.
+    let supply = result
+        .settled
+        .as_ref()
+        .map(|settled| format!(" · supply about {}", format_celsius(settled.supply.round())))
+        .unwrap_or_default();
+    let mut facts = vec![(
+        "Heizkurve".to_string(),
+        format!(
+            "Neigung {} · Niveau {} · Raumsoll {}{}{supply}",
+            format_neigung(run.heizkurve.neigung),
+            format_niveau(run.heizkurve.niveau),
+            format_celsius(run.heizkurve.raumsoll),
+            if run.raumsoll_given {
+                ""
             } else {
-                "Heizkurve".to_string()
-            },
-            format!(
-                "Neigung {} · Niveau {} · Raumsoll {}{}{supply}",
-                format_neigung(heizkurve.neigung),
-                format_niveau(heizkurve.niveau),
-                format_celsius(heizkurve.raumsoll),
-                if run.raumsoll_given[index] {
-                    ""
-                } else {
-                    " (as delivered)"
-                }
-            ),
-        ));
-    }
+                " (as delivered)"
+            }
+        ),
+    )];
     if let Some(range) = result.outside_range {
         let outside = match &result.settled {
             Some(settled) => format_celsius(settled.outside),
@@ -442,47 +370,17 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: &[bool]) -
 
     match &result.settled {
         Some(settled) => {
-            for (index, circuit) in options.circuits.iter().enumerate() {
-                if options.several() {
-                    let names: Vec<String> = circuit
-                        .rooms
-                        .iter()
-                        .map(|room| rooms[*room].name.to_string())
-                        .collect();
-                    let _ = write!(
-                        html,
-                        "<div class=\"circuit\"><h3 class=\"circuit-name\">{} <span>{}</span></h3>",
-                        escape(&circuit.name),
-                        escape(&joined(&names))
-                    );
-                }
-                match &settled.circuits[index] {
-                    Some(reading) => {
-                        let view = CircuitView {
-                            settled,
-                            reading,
-                            rooms: &rooms,
-                            members: &circuit.rooms,
-                            mixed: options.mixed(index),
-                        };
-                        html.push_str(&verdicts(
-                            &view,
-                            run.heizkurven[index],
-                            options.settings,
-                            together[index],
-                        ));
-                        html.push_str(&deviation_key(&view, options.settings.tolerance));
-                        html.push_str(&deviation_chart(&view, options.settings.tolerance));
-                        html.push_str(&room_table(&view, &run.targets));
-                    }
-                    None => html.push_str(
-                        "<p class=\"note\">None of this circuit's rooms was recorded in the run.</p>",
-                    ),
-                }
-                if options.several() {
-                    html.push_str("</div>");
-                }
-            }
+            let members: Vec<usize> = (0..rooms.len()).collect();
+            let view = View {
+                settled,
+                rooms: &rooms,
+                members: &members,
+                mixed: settled.mixed,
+            };
+            html.push_str(&verdicts(&view, run.heizkurve, options.settings, together));
+            html.push_str(&deviation_key(&view, options.settings.tolerance));
+            html.push_str(&deviation_chart(&view, options.settings.tolerance));
+            html.push_str(&room_table(&view, &run.targets));
         }
         None => html.push_str(&waiting(result, &rooms, options.settings)),
     }
@@ -494,19 +392,18 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: &[bool]) -
     html
 }
 
-/// One circuit of a settled run, as its verdicts, chart and table see it.
-struct CircuitView<'a> {
+/// A settled run, as its verdicts, chart and table see it.
+struct View<'a> {
     settled: &'a Settled,
-    reading: &'a CircuitReading,
     rooms: &'a [Label<'a>],
-    /// The circuit's rooms, by their place in the rooms file's order.
+    /// The rooms shown, by their place in the rooms file's order.
     members: &'a [usize],
     mixed: bool,
 }
 
-impl CircuitView<'_> {
+impl View<'_> {
     fn reference(&self) -> Label<'_> {
-        self.rooms[self.reading.reference]
+        self.rooms[self.settled.reference]
     }
 
     /// How far above the reference a room settled, against their targets.
@@ -516,13 +413,13 @@ impl CircuitView<'_> {
 
     /// What to do with a room's valve or loop, in a few words.
     fn action(&self, room: usize) -> &'static str {
-        if room == self.reading.reference {
+        if room == self.settled.reference {
             "keep fully open"
-        } else if self.reading.throttle.first() == Some(&room) {
+        } else if self.settled.throttle.first() == Some(&room) {
             "throttle first"
-        } else if self.reading.throttle.contains(&room) {
+        } else if self.settled.throttle.contains(&room) {
             "throttle"
-        } else if self.reading.open.contains(&room) {
+        } else if self.settled.open.contains(&room) {
             "open further"
         } else {
             "as it is"
@@ -539,15 +436,10 @@ fn format_from_reference(kelvin: f64) -> String {
     }
 }
 
-/// The two verdicts of a circuit in a settled run: the spread, for the valves, and the
-/// level, for the heating curve.
-fn verdicts(
-    view: &CircuitView<'_>,
-    heizkurve: Heizkurve,
-    settings: Settings,
-    together: bool,
-) -> String {
-    let reading = view.reading;
+/// The two verdicts of a settled run: the spread, for the valves, and the level, for the
+/// heating curve.
+fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together: bool) -> String {
+    let reading = view.settled;
     let tolerance = format_spread(settings.tolerance);
     let reference = view.reference();
     let name = escape(reference.name);
@@ -637,8 +529,9 @@ fn verdicts(
             let _ = write!(
                 html,
                 "<p>Open the floor loop of {} further, at its flow meter or its return \
-                 temperature limiter. The curve is set for this circuit's radiators; a floor on \
-                 it is brought up to them at its loop, not by raising the curve.</p>",
+                 temperature limiter. The curve is set for the radiators; a floor is brought up \
+                 to them at its loop, not by raising the curve - and one open all the way \
+                 already is too small to keep up with them at this curve.</p>",
                 joined(&opened)
             );
         }
@@ -721,7 +614,7 @@ fn verdicts(
         let _ = write!(
             html,
             "<p>Even {name}, {phrase}, settled {} {} it: the curve {how}. {step}; every room \
-             on it moves with it, by about {}.</p>\
+             moves with it, by about {}.</p>\
              <p class=\"note\">The curve gave about {} at {} outside; {} would have put {name} \
              on its target.</p>",
             escape(&format_spread(deviation.abs())),
@@ -743,8 +636,8 @@ fn verdicts(
     if !change.fits && !reading.balanced() {
         let _ = write!(
             html,
-            "<p class=\"note\">Both at once is fine: the curve moves every room on it alike, a \
-             {} only its own room. The next run shows whether it was enough.</p>",
+            "<p class=\"note\">Both at once is fine: the curve moves every room alike, a {} only \
+             its own room. The next run shows whether it was enough.</p>",
             match (radiators, floors) {
                 (true, true) => "valve or a loop",
                 (false, true) => "loop",
@@ -832,8 +725,8 @@ fn waiting(result: &RunResult, rooms: &[Label<'_>], settings: Settings) -> Strin
     format!("<div class=\"verdict waiting\"><p>{text}</p></div>")
 }
 
-/// The key above a circuit's chart.
-fn deviation_key(view: &CircuitView<'_>, tolerance: f64) -> String {
+/// The key above a run's chart.
+fn deviation_key(view: &View<'_>, tolerance: f64) -> String {
     format!(
         "<ul class=\"key\"><li><span class=\"swatch warm\" aria-hidden=\"true\"></span>Above its \
          target</li><li><span class=\"swatch cool\" aria-hidden=\"true\"></span>Below its target\
@@ -862,10 +755,10 @@ const BAR: f64 = 14.0;
 const CHART_BOTTOM: f64 = 30.0;
 const RADIUS: f64 = 4.0;
 
-/// Every room of a circuit as a bar from its target, the reference room's deviation marked
+/// Every room as a bar from its target, the reference room's deviation marked
 /// by a dashed line - where the curve puts every room - and the band within the tolerance
 /// of it shaded: a bar reaching past the band is a valve or a loop to set.
-fn deviation_chart(view: &CircuitView<'_>, tolerance: f64) -> String {
+fn deviation_chart(view: &View<'_>, tolerance: f64) -> String {
     let shown: Vec<(usize, f64, f64)> = view
         .members
         .iter()
@@ -873,7 +766,7 @@ fn deviation_chart(view: &CircuitView<'_>, tolerance: f64) -> String {
             view.settled.rooms[*room].map(|result| (*room, result.deviation, result.temperature))
         })
         .collect();
-    let lowest = -view.reading.curve.rooms;
+    let lowest = -view.settled.curve.rooms;
     let band_low = if view.mixed {
         lowest - tolerance
     } else {
@@ -1067,9 +960,9 @@ fn bar(start: f64, end: f64, y: f64, height: f64) -> String {
     )
 }
 
-/// The table twin of a circuit's chart: every room, what it settled at and what its valve
-/// or loop should do.
-fn room_table(view: &CircuitView<'_>, targets: &[f64]) -> String {
+/// The table twin of the chart: every room, what it settled at and what its valve or loop
+/// should do.
+fn room_table(view: &View<'_>, targets: &[f64]) -> String {
     let floors = view
         .members
         .iter()
@@ -1262,20 +1155,11 @@ fn run_notes(result: &RunResult, rooms: &[Label<'_>]) -> String {
         .collect()
 }
 
-/// One circuit's heating curve as the runs ask for it, drawn against the ones it ran on.
+/// The heating curve the runs ask for, drawn against the ones they ran on.
 fn curve_section(reading: &CurveReading, options: &ReportOptions) -> String {
-    let circuit = &options.circuits[reading.circuit];
-    let mut html = if options.several() {
-        format!(
-            "<section class=\"panel curve\" id=\"curve-{}\"><h2>Heizkurve · {}</h2>",
-            reading.circuit + 1,
-            escape(&circuit.name)
-        )
-    } else {
-        String::from("<section class=\"panel curve\" id=\"curve-1\"><h2>Heizkurve</h2>")
-    };
+    let mut html = String::from("<section class=\"panel curve\" id=\"curve\"><h2>Heizkurve</h2>");
     let rooms = options.rooms();
-    let mixed = options.mixed(reading.circuit);
+    let mixed = options.mixed();
     let now = format!(
         "Neigung {}, Niveau {}",
         format_neigung(reading.now.neigung),
@@ -1297,30 +1181,16 @@ fn curve_section(reading: &CurveReading, options: &ReportOptions) -> String {
         html,
         "<p>The curve is set for <strong>{reference_name}</strong>: {} in run {first}, the \
          first to settle - with every {} open, as a balancing begins. Its {} stays fully open, \
-         every other room on the circuit is throttled down to it, and what each run needed to \
-         put it on target is a point on the curve the circuit wants.</p>",
+         every other room is throttled down to it, and what each run needed to put it on target \
+         is a point on the curve the house wants.</p>",
         coldest(mixed),
-        if circuit
-            .rooms
-            .iter()
-            .all(|room| rooms[*room].heating == Heating::Underfloor)
-        {
-            "loop"
-        } else if circuit
-            .rooms
-            .iter()
-            .any(|room| rooms[*room].heating == Heating::Underfloor)
-        {
-            "valve and loop"
-        } else {
-            "valve"
-        },
+        options.valves(),
         rooms[reference].valve()
     );
     if mixed {
         html.push_str(
-            "<p>The circuit heats floors as well as radiators. A floor on it is brought to its \
-             target at its loop, and the curve follows the radiators.</p>",
+            "<p>The house heats floors as well as radiators. A floor is brought to its target \
+             at its loop, and the curve follows the radiators.</p>",
         );
     }
     let text = match &reading.suggestion {
@@ -1733,18 +1603,10 @@ fn checklist(options: &ReportOptions) -> String {
          reduced phases, no holiday programme; and no room thermostat steering it, should it \
          have one.</li>",
     );
-    if options.several() {
-        html.push_str(
-            "<li><strong>Every heating curve as written down.</strong> Each circuit's Neigung, \
-             Niveau and Raumsoll stay as the run records them, from the first day to the last - \
-             and each circuit on normal heating, a mixer circuit's pump running.</li>",
-        );
-    } else {
-        html.push_str(
-            "<li><strong>The heating curve as written down.</strong> Neigung, Niveau and \
-             Raumsoll stay as the run records them, from the first day to the last.</li>",
-        );
-    }
+    html.push_str(
+        "<li><strong>The heating curve as written down.</strong> Neigung, Niveau and Raumsoll \
+         stay as the run records them, from the first day to the last.</li>",
+    );
     html.push_str(
         "<li><strong>Windows shut, nothing else heating.</strong> No airing beyond the usual, no \
          stove, fan heater or open oven; the household as on any other day.</li>\
@@ -1773,7 +1635,7 @@ fn checklist(options: &ReportOptions) -> String {
          run's days, Heizkurve and targets, and in its comment what was changed - which valve \
          or loop, from what to what.</li></ol>",
     );
-    if floors && !options.several() && options.mixed(0) {
+    if options.mixed() {
         let names: Vec<String> = options
             .rooms()
             .iter()
@@ -1782,11 +1644,9 @@ fn checklist(options: &ReportOptions) -> String {
             .collect();
         let _ = write!(
             html,
-            "<p class=\"note\">{} {} heated from the floor on the same circuit as the radiators, \
-             so the curve is read from the radiator rooms and a floor is set at its loop. If the \
-             floor heating has a circuit of its own on the Vitotronic - a mixer circuit, with a \
-             curve of its own - list the circuits in the runs file, and each is read against its \
-             own curve.</p>",
+            "<p class=\"note\">{} {} heated from the floor on the same curve as the radiators, so \
+             the curve is read from the radiator rooms and a floor is set at its loop - or its \
+             return temperature limiter.</p>",
             escape(&joined(&names)),
             if names.len() == 1 { "is" } else { "are" }
         );
@@ -1977,9 +1837,6 @@ const BALANCING_CSS: &str = "
 .facts { display: flex; flex-wrap: wrap; gap: 0.35rem 2rem; margin: 0 0 0.75rem; }
 .facts dt { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-muted); margin: 0; }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
-.circuit { margin: 1rem 0 0; padding-top: 0.75rem; border-top: 1px solid var(--border); }
-.circuit-name { margin: 0 0 0.6rem; font-size: 0.9rem; font-weight: 600; color: var(--ink); }
-.circuit-name span { margin-left: 0.4rem; font-weight: 400; font-size: 0.78rem; color: var(--ink-muted); }
 .verdicts { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 0.75rem; margin: 0 0 0.5rem; }
 .verdict { padding: 0.65rem 0.8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--plane); }
 .verdict h3 { margin: 0 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--ink-secondary); }
@@ -2040,9 +1897,6 @@ const BALANCING_CSS: &str = "
 .panel thead th:first-child, .panel thead th.text { text-align: left; }
 .panel tbody th { text-align: left; font-weight: 500; color: var(--ink-secondary); }
 .panel tbody tr:nth-child(even) { background: var(--plane); }
-.panel tbody.run-rows tr { background: none; }
-.panel tbody.run-rows:nth-of-type(even) tr { background: var(--plane); }
-.panel tbody.run-rows + tbody.run-rows th, .panel tbody.run-rows + tbody.run-rows td { border-top: 1px solid var(--border); }
 .panel .floor { color: var(--ink-muted); font-weight: 400; font-size: 0.72rem; margin-left: 0.25rem; }
 .days { margin-top: 0.6rem; }
 .days summary { cursor: pointer; color: var(--ink-secondary); font-size: 0.85rem; }
