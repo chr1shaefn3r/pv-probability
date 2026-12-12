@@ -37,11 +37,6 @@ use ha_rooms::rooms::Heating;
 use crate::curve::{self, Heizkurve};
 use crate::runs::Run;
 
-/// A run counts as settled over this many whole days at least, that agree.
-pub const MIN_SETTLED_DAYS: usize = 2;
-/// With a room heated from the floor, over this many: the screed holds days of heat, so
-/// the room drifts on slowly - a little each day - long after a radiator's has settled.
-pub const MIN_SETTLED_DAYS_UNDERFLOOR: usize = 3;
 /// The outside's daily means may lie this far apart over a run, in kelvin, before the
 /// rooms' figures are worth less: a house follows the weather a day or more behind.
 pub const STEADY_OUTSIDE: f64 = 3.0;
@@ -65,6 +60,9 @@ pub struct Settings {
     pub tolerance: f64,
     /// How far a room's daily means may stray over the settled days, in K.
     pub settled_within: f64,
+    /// How many whole days that agree a run is read over at least: enough to show a room
+    /// still creeping a little each day.
+    pub settled_days: usize,
     /// How much of a day a thermometer must cover for the day to count.
     pub min_coverage: f64,
 }
@@ -197,8 +195,7 @@ pub struct RunResult {
     pub record_ends: Option<NaiveDate>,
     /// How far apart the outside's daily means lay over the run, in K.
     pub outside_range: Option<f64>,
-    /// How many whole days that agree it is read over at least: more with a room heated
-    /// from the floor.
+    /// How many whole days that agree it is read over at least.
     pub min_days: usize,
     pub status: Status,
     pub settled: Option<Settled>,
@@ -302,12 +299,7 @@ fn analyse_run(
     }
 
     let outside_range = range(days.iter().map(|day| day.outside));
-    let floors = (0..rooms.len()).any(|room| present[room] && heating[room] == Heating::Underfloor);
-    let min_days = if floors {
-        MIN_SETTLED_DAYS_UNDERFLOOR
-    } else {
-        MIN_SETTLED_DAYS
-    };
+    let min_days = settings.settled_days;
     let status = status(&days, settings.settled_within, min_days);
     let settled = match status {
         Status::Settled { from } => settle(run, heating, &days[from..], settings),
@@ -726,6 +718,7 @@ mod tests {
     const SETTINGS: Settings = Settings {
         tolerance: 0.5,
         settled_within: 0.4,
+        settled_days: 3,
         min_coverage: 0.9,
     };
 
@@ -743,7 +736,7 @@ mod tests {
         );
         let result = &results[0];
         assert_eq!(result.days.len(), 5);
-        assert_eq!(result.min_days, MIN_SETTLED_DAYS);
+        assert_eq!(result.min_days, 3);
         assert_eq!(result.status, Status::Settled { from: 2 });
         let settled = result.settled.as_ref().unwrap();
         assert_eq!(settled.days, 3);
@@ -777,11 +770,12 @@ mod tests {
             &outside,
             &[living, bedroom],
         )[0];
+        // Over the three days a run is read over, the living room climbed 1.9 K.
         match &result.status {
             Status::Settling { moved } => {
                 assert_eq!(moved.len(), 1);
                 assert_eq!(moved[0].0, 0);
-                assert!((moved[0].1 - 0.9).abs() < 1e-9);
+                assert!((moved[0].1 - 1.9).abs() < 1e-9);
             }
             other => panic!("{other:?}"),
         }
@@ -877,7 +871,7 @@ mod tests {
             &[21.0, 18.0, 18.0, 21.0],
         )];
         let result = &analyse(&runs, &heating, &outside, &rooms, SETTINGS)[0];
-        assert_eq!(result.min_days, MIN_SETTLED_DAYS_UNDERFLOOR);
+        assert_eq!(result.min_days, 3);
         let settled = result.settled.as_ref().unwrap();
         // The curve follows the radiators: the living room, half a kelvin over, is the
         // reference, though the bathroom is two kelvin under.
@@ -940,19 +934,25 @@ mod tests {
     }
 
     #[test]
-    fn a_floor_takes_three_days_that_agree() {
-        // A room creeping up a quarter of a kelvin a day: two days agree, three do not.
+    fn three_days_that_agree_show_a_creep_two_would_hide() {
+        // A room creeping up a quarter of a kelvin a day, radiator or floor alike: two days
+        // agree, three do not.
         let outside = days("2025-01-06", &[0.0; 5]);
         let rooms = [days("2025-01-06", &[20.0, 20.5, 20.75, 21.0, 21.25])];
         let runs = vec![run(1, "2025-01-06", Some("2025-01-10"), &[21.0])];
-        let radiator = &analyse(&runs, &[Heating::Radiator], &outside, &rooms, SETTINGS)[0];
-        assert_eq!(radiator.status, Status::Settled { from: 3 });
-        let floor = &analyse(&runs, &[Heating::Underfloor], &outside, &rooms, SETTINGS)[0];
-        assert!(
-            matches!(floor.status, Status::Settling { .. }),
-            "{:?}",
-            floor.status
-        );
+        for heating in [Heating::Radiator, Heating::Underfloor] {
+            let read = |settled_days| {
+                let settings = Settings {
+                    settled_days,
+                    ..SETTINGS
+                };
+                analyse(&runs, &[heating], &outside, &rooms, settings)[0]
+                    .status
+                    .clone()
+            };
+            assert_eq!(read(2), Status::Settled { from: 3 }, "{heating:?}");
+            assert!(matches!(read(3), Status::Settling { .. }), "{heating:?}");
+        }
     }
 
     /// A settled run at `outside` in a house of five rooms, whose coldest room is
@@ -979,7 +979,7 @@ mod tests {
             unrecorded: Vec::new(),
             record_ends: None,
             outside_range: Some(0.0),
-            min_days: MIN_SETTLED_DAYS,
+            min_days: 3,
             status: Status::Settled { from: 0 },
             settled: Some(Settled {
                 days: 2,

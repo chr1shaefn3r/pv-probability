@@ -14,6 +14,9 @@ pub const DEFAULT_TOLERANCE: f64 = 0.5;
 /// How far a room's daily means may stray on the days a run counts as settled, in kelvin.
 pub const DEFAULT_SETTLED_WITHIN: f64 = 0.4;
 
+/// How many whole days that agree a run is read over at least.
+pub const DEFAULT_SETTLED_DAYS: usize = 3;
+
 /// Double-check a hydronic balancing done by hand: how warm every room settled against
 /// its target in every run with all valves open, what to throttle, and where the heating
 /// curve should go.
@@ -57,9 +60,17 @@ pub struct Args {
     /// kelvin.
     ///
     /// A run is read over its last days on which every room's daily mean stayed within
-    /// this, and two at least: the days before are the house still moving.
+    /// this: the days before are the house still moving.
     #[arg(long, value_name = "KELVIN", default_value_t = DEFAULT_SETTLED_WITHIN)]
     pub settled_within: f64,
+
+    /// How many whole days that agree a run is read over at least.
+    ///
+    /// Old solid walls hold days of heat, and a heated floor's screed more, so a room can
+    /// creep on a little each day long after the valves were opened: three days show such
+    /// a creep where two can hide it. 2 for a light house in a hurry, 4 for a very heavy one.
+    #[arg(long, value_name = "N", default_value_t = DEFAULT_SETTLED_DAYS)]
+    pub settled_days: usize,
 
     /// How much of a day a thermometer must have covered for the day to count.
     #[arg(long, value_name = "F", default_value_t = 0.9)]
@@ -89,6 +100,7 @@ pub struct Config {
     pub recorder: RecorderConfig,
     pub tolerance: f64,
     pub settled_within: f64,
+    pub settled_days: usize,
     pub min_day_coverage: f64,
 }
 
@@ -116,6 +128,11 @@ impl Args {
             "--min-day-coverage must be greater than 0 and at most 1, got {}",
             self.min_day_coverage
         );
+        ensure!(
+            (2..=10).contains(&self.settled_days),
+            "--settled-days must be from 2 to 10, got {}: one day cannot agree with itself",
+            self.settled_days
+        );
         if let Some(threads) = self.threads {
             ensure!(threads > 0, "--threads must be at least 1");
         }
@@ -123,6 +140,7 @@ impl Args {
             recorder: self.recorder.resolve()?,
             tolerance: self.tolerance,
             settled_within: self.settled_within,
+            settled_days: self.settled_days,
             min_day_coverage: self.min_day_coverage,
         })
     }
@@ -158,6 +176,7 @@ mod tests {
         let args = args(&[]);
         assert_eq!(args.tolerance, 0.5);
         assert_eq!(args.settled_within, 0.4);
+        assert_eq!(args.settled_days, 3);
         assert_eq!(args.min_day_coverage, 0.9);
         assert_eq!(args.out, PathBuf::from("hydronic-balancing.html"));
         assert_eq!(args.runs, Some(PathBuf::from("balancing.toml")));
@@ -188,6 +207,8 @@ mod tests {
         assert!(args(&["--tolerance", "0"]).resolve().is_err());
         assert!(args(&["--tolerance", "nan"]).resolve().is_err());
         assert!(args(&["--settled-within", "5"]).resolve().is_err());
+        assert!(args(&["--settled-days", "1"]).resolve().is_err());
+        assert!(args(&["--settled-days", "4"]).resolve().is_ok());
         assert!(args(&["--min-day-coverage", "0"]).resolve().is_err());
         assert!(args(&["--threads", "0"]).resolve().is_err());
         assert!(args(&["--tolerance", "0.3"]).resolve().is_ok());

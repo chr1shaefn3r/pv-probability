@@ -92,7 +92,7 @@ rooms = [
 
 A room with both - a bathroom floor and a towel radiator - takes the one that does most of
 the heating. Floors fed from the same curve as the radiators - through return temperature
-limiters, say - change four things:
+limiters, say - change three things:
 
 * **The curve follows the radiators.** The reference room is the coldest radiator room: a
   floor's temperature is set at its loop or its limiter rather than by the curve, so the
@@ -100,9 +100,6 @@ limiters, say - change four things:
 * **A floor is set at its loop.** Throttling a floor means turning down its loop's flow
   meter on the manifold, and a floor more than the tolerance colder than the reference is
   opened further there; the report says which.
-* **It settles slowly.** A screed holds days of heat, so a floor drifts on - a little each
-  day - long after a radiator has settled. A run with a floor in it is read over three days
-  that agree rather than two, and wants a week.
 * **It follows the water nearly in step.** What a floor needed from the curve is worked out
   with its exponent, about 1.1, rather than a radiator's 1.3.
 
@@ -198,10 +195,12 @@ assumes the reference room's valve stays fully open, and says so.
   out and named. A room with no reading on any day of a run is left out of that run rather
   than every day of it.
 * **A run is read once it has settled.** The house takes a day or two to find its level
-  after the valves open, a floor longer. A run is read over its last days on which every
-  room's daily mean stayed within `--settled-within` (0.4 K): two days at least, three with
-  a floor in it. Until then the run is "not settled yet", and the report names the rooms
-  still moving and how far they moved over those days.
+  after the valves open, and old solid walls - or a heated floor's screed - hold days of
+  heat, so a room can creep on a little each day long after. A run is read over its last
+  days on which every room's daily mean stayed within `--settled-within` (0.4 K), three of
+  them at least (`--settled-days`): three show a creep of a few tenths a day that two can
+  hide. Until then the run is "not settled yet", and the report names the rooms still
+  moving and how far they moved over those days.
 * **The reference room is the coldest radiator room against its target**, of those not
   listed as undersupplied. The spread is how far apart the rooms settled. A room more than
   `--tolerance` (0.5 K) above the reference is throttled, the furthest first, a floor more
@@ -279,8 +278,8 @@ to note anything that did not hold:
 7. **Thermometers in the room, not on the radiator.** A radiator thermostat reads the air
    beside the radiator, warmest just when its valve is open. A room whose thermometer has
    an offset setting, as a radiator thermostat does, is named under the list.
-8. **Three days at least, a week with floors**: a day or more for the house to settle, and
-   days that agree.
+8. **Five days at least, better a week**: a day or two for the house to settle, and three
+   that agree.
 9. **One change between runs, written down**: which valve or loop, from what to what.
 
 ![A run still going, in the dark theme: the bedroom still falling towards its new target](docs/settling-dark.png)
@@ -294,6 +293,7 @@ to note anything that did not hold:
 | `--runs <FILE>` | required | The [runs file](#the-runs-file): every run's days, curve, targets and comment |
 | `--tolerance <K>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far the reference room may sit from its target before the curve should move |
 | `--settled-within <K>` | `0.4` | How far a room's daily means may stray over the days a run is read over |
+| `--settled-days <N>` | `3` | How many whole days that agree a run is read over at least: 2 for a light house in a hurry, 4 for a very heavy one |
 | `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover for the day to count |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `hydronic-balancing.html` | Where to write the report |

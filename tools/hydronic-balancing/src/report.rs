@@ -15,8 +15,8 @@ use ha_report::layout::{
 use ha_rooms::rooms::{Heating, House};
 
 use crate::analysis::{
-    COSTLY, CurveReading, MILD, MIN_OUTSIDE_SPREAD, MIN_SETTLED_DAYS_UNDERFLOOR, Point, RunResult,
-    STEADY_OUTSIDE, Settings, Settled, Status, Suggestion,
+    COSTLY, CurveReading, MILD, MIN_OUTSIDE_SPREAD, Point, RunResult, STEADY_OUTSIDE, Settings,
+    Settled, Status, Suggestion,
 };
 use crate::curve::{self, Heizkurve, format_neigung, format_niveau};
 
@@ -783,13 +783,8 @@ fn waiting(result: &RunResult, rooms: &[Label<'_>], settings: Settings) -> Strin
     let band = format_spread(settings.settled_within);
     let days = result.min_days;
     let still_going = result.record_ends.is_some();
-    let floors = if days >= MIN_SETTLED_DAYS_UNDERFLOOR {
-        " It is that many rather than two as floors are heated: a screed holds days of heat, so \
-         a floor drifts on, a little each day, long after a radiator has settled."
-            .to_string()
-    } else {
-        String::new()
-    };
+    let floors = " Old walls and heated floors hold days of heat, so a room can creep on a \
+                  little each day long after the valves were opened: that many days show it.";
     let text = match &result.status {
         Status::Settling { moved } => {
             let (before, last) = (
@@ -1778,20 +1773,15 @@ fn checklist(options: &ReportOptions) -> String {
          from radiators, outside walls and direct sun. A radiator thermostat reads the air \
          beside the radiator, warmest just when its valve is open.</li>",
     );
-    if floors {
-        let _ = write!(
-            html,
-            "<li><strong>A week with floors heated:</strong> a screed takes days to warm through \
-             and days more to settle, so a run with floors is read over {} days that agree \
-             rather than two. Read the report every day; it says when the rooms have settled.</li>",
-            in_words(MIN_SETTLED_DAYS_UNDERFLOOR)
-        );
-    } else {
-        html.push_str(
-            "<li><strong>Three days at least:</strong> a day for the house to settle, and two \
-             that agree. Read the report every day; it says when the rooms have settled.</li>",
-        );
-    }
+    let agree = options.settings.settled_days;
+    let _ = write!(
+        html,
+        "<li><strong>{} days at least, better a week:</strong> a day or two for the house to \
+         settle - old walls hold days of heat, a heated floor's screed more - and {} that \
+         agree. Read the report every day; it says when the rooms have settled.</li>",
+        capitalised(&in_words(agree + 2)),
+        in_words(agree)
+    );
     html.push_str(
         "<li><strong>One change between runs, written down.</strong> The runs file keeps every \
          run's days, Heizkurve and targets, and in its comment what was changed - which valve \

@@ -190,6 +190,7 @@ fn run() -> Result<()> {
     let settings = Settings {
         tolerance: config.tolerance,
         settled_within: config.settled_within,
+        settled_days: config.settled_days,
         min_coverage: config.min_day_coverage,
     };
     let heating: Vec<_> = house.rooms().map(|(_, room)| room.heating).collect();
@@ -567,7 +568,10 @@ fn metadata(
     ));
     metadata.push((
         "Settled within".to_string(),
-        format!("{:.1} K", settings.settled_within),
+        format!(
+            "{:.1} K over {} days",
+            settings.settled_within, settings.settled_days
+        ),
     ));
     if outside.source == SourceKind::States {
         metadata.push((

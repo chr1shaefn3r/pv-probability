@@ -130,7 +130,7 @@ total_area = 190    # all the floor, heated or not
 A room heated from the floor rather than by radiators says so with `heating =
 "underfloor"`. Nothing here needs it, but
 [`hydronic-balancing`](../hydronic-balancing/README.md), which reads the same file, does:
-a floor settles more slowly and is set at its loop on the manifold.
+a floor is set at its loop on the manifold rather than at a valve.
 
 ```toml
 rooms = [

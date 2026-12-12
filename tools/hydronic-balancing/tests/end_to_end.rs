@@ -184,7 +184,7 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "No night setback",
         "every thermostat head off",
         "Every floor loop open",
-        "A week with floors heated",
+        "Five days at least, better a week",
         "Ground floor · underfloor",
         "heated from the floor on the same curve as the radiators",
     ] {

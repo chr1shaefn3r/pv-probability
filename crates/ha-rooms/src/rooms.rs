@@ -35,7 +35,8 @@
 //! ```
 //!
 //! A room heated from the floor rather than by radiators says so, for hydronic-balancing:
-//! it settles more slowly, and is balanced at its loop on the manifold:
+//! it gives off heat nearly in step with the water, and is balanced at its loop on the
+//! manifold:
 //!
 //! ```toml
 //! rooms = [
