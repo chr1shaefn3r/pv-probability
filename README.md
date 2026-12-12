@@ -16,9 +16,11 @@ answer one question about your home's energy as a self-contained HTML report:
 
 Every report is one HTML file: no JavaScript, no web fonts, no network access. It follows
 your system's light/dark setting, with an Auto / Light / Dark switch in the header to
-override it, and ends with a **History** block that says what the recorder really
-covered - how many days, how many outages, the worst of them - because every figure
-above it is conditional on the time that was actually recorded.
+override it. The reports that sum up months and years end with a **History** block that
+says what the recorder really covered - how many days, how many outages, the worst of them
+- because every figure above it is conditional on the time that was actually recorded.
+`hydronic-balancing` reads a few chosen days instead, and refuses a run with any of them
+missing.
 
 Nothing is ever sent anywhere: the tools are local CLIs that read SQLite and write HTML.
 
@@ -256,8 +258,7 @@ workspace and never forces the shared dependencies to rebuild.
    `load_options` which `ha_recorder::Quantity` each sensor measures - power or
    temperature - and the readers convert its unit and suggest the right sensors.
 3. Wrap the report in `ha_report::layout::document`, passing the colour scales it draws
-   with to `theme_stylesheet`, and end it with `coverage_section` - or
-   `span_coverage_section` for a report about a few chosen weeks rather than the year.
+   with to `theme_stylesheet`, and end it with `coverage_section`.
 4. Test it end to end against a database from `ha-testdb`, adding whatever sensors it
    needs there, and give it a `README.md` linked from the table at the top of this one.
 

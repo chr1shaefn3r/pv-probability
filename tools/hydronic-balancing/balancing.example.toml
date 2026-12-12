@@ -13,6 +13,10 @@
 # record and says when the rooms have settled. Then write down the last day, make the
 # change the report suggests, and start the next run.
 #
+# A run is only read when every thermometer covered every day of it: with a day missing -
+# a flat battery, Home Assistant down - the report says what is missing instead, and how
+# to get the run read after all.
+#
 # Every room in the rooms file needs a target: the temperature it should settle at.
 # [targets] holds for every run; a run's own targets override them for that run. A room is
 # named alone, or within its floor if two floors have a room of that name:

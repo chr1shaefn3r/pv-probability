@@ -50,7 +50,6 @@ run 3 (24 to 30 January 2025): settled over 7 days at -0.5 °C outside - spread 
 run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside - spread 1.3 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
 run 5 (from 26 February 2025): not settled yet - Bedroom -1.2 K from 26 Feb to 28 Feb
 heizkurve: Neigung 1.1, Niveau +2 - runs 1, 2, 3 and 4 (8.2 K apart outside) ask for Neigung 1.1, Niveau +2
-covers 2025-01-06 to 2025-03-01 (55 days): 55 days observed (54 of them full days), no outage over 24 h
 
 open /home/you/hydronic-balancing.html
 ```
@@ -75,7 +74,6 @@ The report has, from the top:
   with what each run gave and what it needed.
 * **Before every run**: what every run has to make sure of, so that its rooms say
   something about the valves and the curve and nothing else.
-* **History**: what the outside thermometer covered over the runs.
 
 ![A mild run: every room below its target, the curve giving too little, and the note that a mild run is for the curve rather than the valves](docs/mild-run-light.png)
 
@@ -190,10 +188,10 @@ assumes the reference room's valve stays fully open, and says so.
 
 ## How a run is read
 
-* **A day counts when it was recorded.** The outside thermometer and every room's have to
-  have covered `--min-day-coverage` of it (90% by default); days that fall short are left
-  out and named. A room with no reading on any day of a run is left out of that run rather
-  than every day of it.
+* **Every day has to be on record.** The outside thermometer and every room's have to have
+  covered `--min-day-coverage` of every day of a run (90% by default), and a run that has
+  ended has to end before the database does. Otherwise the run has [data
+  missing](#data-missing) and is not read.
 * **A run is read once it has settled.** The house takes a day or two to find its level
   after the valves open, and old solid walls - or a heated floor's screed - hold days of
   heat, so a room can creep on a little each day long after. A run is read over its last
@@ -227,6 +225,35 @@ assumes the reference room's valve stays fully open, and says so.
   warmer in the mild, and the valves have to suit the cold. A mild run is worth most for
   the curve's slope.
 
+## Data missing
+
+A run is only worth reading if every thermometer covered every day of it: with a day
+missing, a room's mean is no longer its own, and the run says nothing about the valves or
+the curve. So a run is not read at all - no verdicts, and no point on the curve - when:
+
+* a thermometer, the outside's or a room's, covered less than `--min-day-coverage` (90%)
+  of one of its days;
+* a room has no reading on any day of it;
+* it has ended, and the database ends before its last day.
+
+The report marks such a run "Data missing" and lists what is: the days and the
+thermometers that fell short, days in a row together, the rooms never recorded, and where
+the database ends. Its day-by-day table shows the gap. On the console the run's line says
+the same, an `error:` line follows the others, and the tool exits with status 1 - after
+writing the report, so it can be read.
+
+```
+run 3 (24 to 30 January 2025): data missing, not read - 27 Jan: Kitchen covered less than 90% of the day
+error: run 3 has data missing and is not read; the report says what is missing
+```
+
+A gap at the start or the end of a run is fixed by moving its `first_day` or `last_day`
+past it - three days that agree are still enough - and a database that ends too soon by a
+fresh copy. A gap in the middle means repeating the run. A run still going is read up to
+the last day on record, which is not data missing; nor is a run read only up to `--to`.
+
+![A run with a day missing: not read, the kitchen's thermometer named, and the gap in the day-by-day table](docs/missing-light.png)
+
 ## The heating curve
 
 A Vitotronic asks for a supply temperature from the outside temperature, by the formula
@@ -248,7 +275,7 @@ open throughout. Runs that lie at least 5 K apart outside give a curve through t
 by least squares - a Neigung to a tenth and a Niveau to a kelvin, as the boiler takes them.
 Fewer give the level only: the Neigung set now, with the Niveau that meets the latest run's
 need. Where another room settled more than the tolerance below the reference in a run, the
-report says so; only a run without the reference room on record is left out.
+report says so.
 
 ![The heating curve the runs ask for, against the ones they ran on, with what each run gave and needed](docs/curve-light.png)
 
@@ -294,7 +321,7 @@ to note anything that did not hold:
 | `--tolerance <K>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far the reference room may sit from its target before the curve should move |
 | `--settled-within <K>` | `0.4` | How far a room's daily means may stray over the days a run is read over |
 | `--settled-days <N>` | `3` | How many whole days that agree a run is read over at least: 2 for a light house in a hurry, 4 for a very heavy one |
-| `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover for the day to count |
+| `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover; less is data missing, and the run is not read |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `hydronic-balancing.html` | Where to write the report |
 | `-v` | off | Print row counts, thread count and timings |

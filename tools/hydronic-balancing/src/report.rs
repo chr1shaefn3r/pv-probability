@@ -5,13 +5,9 @@
 use std::fmt::Write as _;
 
 use chrono::NaiveDate;
-use chrono_tz::Tz;
 
-use ha_recorder::coverage::Coverage;
 use ha_report::escape;
-use ha_report::layout::{
-    CHROME_CSS, Shell, document, metadata_list, span_coverage_section, theme_stylesheet,
-};
+use ha_report::layout::{CHROME_CSS, Shell, document, metadata_list, theme_stylesheet};
 use ha_rooms::rooms::{Heating, House};
 
 use crate::analysis::{
@@ -27,9 +23,6 @@ pub struct ReportOptions {
     pub house: House,
     /// Facts about the run of the tool: files, source table, timezone, dates.
     pub metadata: Vec<(String, String)>,
-    /// What the outside thermometer covered over the runs.
-    pub coverage: Option<Coverage>,
-    pub tz: Tz,
     pub settings: Settings,
     /// `(room, what to say about it)`: a room counted from several thermometers, or one
     /// whose thermostat offset was taken back out of its readings.
@@ -150,9 +143,6 @@ pub fn page(
         ),
     }
     body.push_str(&checklist(options));
-    if let Some(coverage) = &options.coverage {
-        body.push_str(&span_coverage_section(coverage, options.tz));
-    }
 
     let lede = format!(
         "Every run of the balancing, one after the other: how warm each room settled against its \
@@ -222,7 +212,13 @@ fn overview(results: &[RunResult], options: &ReportOptions) -> String {
                 "-".to_string(),
                 "-".to_string(),
                 match result.status {
-                    Status::Settling { .. } | Status::TooShort if result.record_ends.is_some() => {
+                    Status::DataMissing if result.ends_early().is_some() => {
+                        "take a fresh copy of the database".to_string()
+                    }
+                    Status::DataMissing => "fill the gap or repeat it".to_string(),
+                    Status::Settling { .. } | Status::TooShort | Status::NotRecorded
+                        if result.still_going() =>
+                    {
                         "keep the conditions".to_string()
                     }
                     Status::Settling { .. } | Status::TooShort => "repeat it, longer".to_string(),
@@ -290,7 +286,8 @@ fn status_word(status: &Status) -> &'static str {
         Status::Settled { .. } => "settled",
         Status::Settling { .. } => "not settled",
         Status::TooShort => "too short",
-        Status::NotRecorded => "not recorded",
+        Status::NotRecorded => "nothing on record yet",
+        Status::DataMissing => "data missing",
     }
 }
 
@@ -298,14 +295,15 @@ fn status_word(status: &Status) -> &'static str {
 fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> String {
     let run = &result.run;
     let rooms = options.rooms();
-    let still_going = result.record_ends.is_some();
+    let still_going = result.still_going();
     let (chip, chip_class) = match &result.status {
+        Status::DataMissing => ("Data missing", "missing"),
         Status::Settled { .. } => ("Settled", "settled"),
         Status::Settling { .. } | Status::TooShort if still_going => {
             ("Not settled yet", "settling")
         }
         Status::Settling { .. } | Status::TooShort => ("Never settled", "settling"),
-        Status::NotRecorded => ("Not recorded", "unrecorded"),
+        Status::NotRecorded => ("Nothing on record yet", "settling"),
     };
     let mut html = format!(
         "<section class=\"panel run\" id=\"run-{}\"><div class=\"run-head\"><h2>{} · {}</h2>\
@@ -392,12 +390,13 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
             html.push_str(&deviation_chart(&view, options.settings.tolerance));
             html.push_str(&room_table(&view, &run.targets));
         }
+        None if result.data_missing() => html.push_str(&missing_box(result, options)),
         None => html.push_str(&waiting(result, &rooms, options.settings)),
     }
     if !result.days.is_empty() {
         html.push_str(&day_table(result, &rooms, &run.targets, &run.undersupplied));
     }
-    html.push_str(&run_notes(result, &rooms));
+    html.push_str(&run_notes(result));
     html.push_str("</section>");
     html
 }
@@ -782,7 +781,7 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
 fn waiting(result: &RunResult, rooms: &[Label<'_>], settings: Settings) -> String {
     let band = format_spread(settings.settled_within);
     let days = result.min_days;
-    let still_going = result.record_ends.is_some();
+    let still_going = result.still_going();
     let floors = " Old walls and heated floors hold days of heat, so a room can creep on a \
                   little each day long after the valves were opened: that many days show it.";
     let text = match &result.status {
@@ -837,14 +836,14 @@ fn waiting(result: &RunResult, rooms: &[Label<'_>], settings: Settings) -> Strin
             }
         ),
         Status::NotRecorded => match result.record_ends {
-            Some(end) if end < result.run.first_day => format!(
-                "The database ends on {}, before the run began: take a fresh copy of it.",
-                escape(&end.to_string())
+            Some(end) => format!(
+                "No day of the run is on record yet: the database ends on {}. Read again on a \
+                 fresh copy once a day of it has passed.",
+                escape(&day_month(end))
             ),
-            _ => "No day of the run was recorded well enough to count: the outside \
-                  thermometer and every room's have to cover most of a day."
-                .to_string(),
+            None => "No day of the run is on record yet.".to_string(),
         },
+        Status::DataMissing => String::new(),
         Status::Settled { .. } => String::new(),
     };
     format!("<div class=\"verdict waiting\"><p>{text}</p></div>")
@@ -1151,8 +1150,9 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
 }
 
 /// Every day of the run: the outside's mean and every room's against its target, the days
-/// the run is read over marked. Open while a run has not settled: it is the day-by-day
-/// answer to whether it has yet.
+/// the run is read over marked, and a day a thermometer covered too little of shown with
+/// it missing. Open while a run has not settled: it is the day-by-day answer to whether it
+/// has yet.
 fn day_table(
     result: &RunResult,
     rooms: &[Label<'_>],
@@ -1163,41 +1163,72 @@ fn day_table(
         Status::Settled { from } => Some(from),
         _ => None,
     };
+    // Every day read, in order: those that counted, by their place among them, and those
+    // a thermometer covered too little of.
+    let mut columns: Vec<Column<'_>> = result
+        .days
+        .iter()
+        .enumerate()
+        .map(|(index, day)| Column {
+            date: day.date,
+            outside: Some(day.outside),
+            rooms: &day.rooms,
+            counted: Some(index),
+        })
+        .chain(result.missed.iter().map(|day| Column {
+            date: day.date,
+            outside: day.outside,
+            rooms: &day.rooms,
+            counted: None,
+        }))
+        .collect();
+    columns.sort_by_key(|column| column.date);
+    let class = |counted: Option<usize>| match counted {
+        None => " class=\"gap\"",
+        Some(index) => settled_class(from, index),
+    };
     let mut html = format!(
         "<details class=\"days\"{}><summary>Day by day: {} day{}</summary>\
          <div class=\"table-scroll\"><table><caption>Every room's daily mean against its target, \
-         in kelvin, and the outside's in °C.{}</caption><thead><tr><th scope=\"col\">Day</th>",
+         in kelvin, and the outside's in °C.{}{}</caption><thead><tr><th scope=\"col\">Day</th>",
         if from.is_none() { " open" } else { "" },
-        result.days.len(),
-        if result.days.len() == 1 { "" } else { "s" },
+        columns.len(),
+        if columns.len() == 1 { "" } else { "s" },
         if from.is_some() {
             " The marked days are the settled ones the run is read over."
         } else {
             ""
+        },
+        if result.missed.is_empty() && result.unrecorded.is_empty() {
+            ""
+        } else {
+            " Missing is a thermometer that covered too little of the day."
         }
     );
-    for (index, day) in result.days.iter().enumerate() {
+    for column in &columns {
         let _ = write!(
             html,
             "<th scope=\"col\"{}>{}</th>",
-            settled_class(from, index),
-            escape(&day_month(day.date))
+            class(column.counted),
+            escape(&day_month(column.date))
         );
     }
     html.push_str("</tr></thead><tbody><tr class=\"outside\"><th scope=\"row\">Outside</th>");
-    for (index, day) in result.days.iter().enumerate() {
-        let _ = write!(
-            html,
-            "<td{}>{}</td>",
-            settled_class(from, index),
-            escape(&table_celsius(day.outside))
-        );
+    for column in &columns {
+        match column.outside {
+            Some(outside) => {
+                let _ = write!(
+                    html,
+                    "<td{}>{}</td>",
+                    class(column.counted),
+                    escape(&table_celsius(outside))
+                );
+            }
+            None => html.push_str("<td class=\"missing\">missing</td>"),
+        }
     }
     html.push_str("</tr>");
     for (room, label) in rooms.iter().enumerate() {
-        if result.unrecorded.contains(&room) {
-            continue;
-        }
         let _ = write!(
             html,
             "<tr><th scope=\"row\">{}<span class=\"floor\"> {}</span></th>",
@@ -1208,8 +1239,9 @@ fn day_table(
                 label.aside()
             })
         );
-        for (index, day) in result.days.iter().enumerate() {
-            match day.rooms[room] {
+        for column in &columns {
+            let counted = column.counted;
+            match column.rooms[room] {
                 Some(mean) => {
                     let deviation = mean - targets[room];
                     let strength = (deviation.abs() / 3.0).min(1.0) * 0.45;
@@ -1217,7 +1249,7 @@ fn day_table(
                         html,
                         "<td class=\"dev {}{}\" style=\"--a:{strength:.2}\" title=\"{}\">{}</td>",
                         if deviation >= 0.0 { "warm" } else { "cool" },
-                        if from.is_some_and(|from| index >= from) {
+                        if counted.is_some_and(|index| from.is_some_and(|from| index >= from)) {
                             " settled"
                         } else {
                             ""
@@ -1226,13 +1258,24 @@ fn day_table(
                         escape(&format_kelvin(deviation).replace(" K", ""))
                     );
                 }
-                None => html.push_str("<td>-</td>"),
+                None => html.push_str("<td class=\"missing\">missing</td>"),
             }
         }
         html.push_str("</tr>");
     }
     html.push_str("</tbody></table></div></details>");
     html
+}
+
+/// One day of the day-by-day table.
+struct Column<'a> {
+    date: NaiveDate,
+    /// The outside's mean, `None` where its thermometer covered too little of the day.
+    outside: Option<f64>,
+    /// Every room's mean, `None` where its thermometer did.
+    rooms: &'a [Option<f64>],
+    /// Its place among the days that counted, `None` for a day a thermometer missed.
+    counted: Option<usize>,
 }
 
 fn settled_class(from: Option<usize>, index: usize) -> &'static str {
@@ -1243,9 +1286,103 @@ fn settled_class(from: Option<usize>, index: usize) -> &'static str {
     }
 }
 
-/// What else is worth knowing about a run: days left out, rooms not recorded, a database
-/// that ends before the run, weather that would not hold still.
-fn run_notes(result: &RunResult, rooms: &[Label<'_>]) -> String {
+/// What a run with data missing lacks, and what to do about it.
+fn missing_box(result: &RunResult, options: &ReportOptions) -> String {
+    let rooms: Vec<&str> = options.rooms().iter().map(|room| room.name).collect();
+    let mut html = String::from(
+        "<div class=\"verdict error\"><p><strong>Data missing: this run is not read.</strong> \
+         With a thermometer's day missing, a room's mean is no longer its own, so the run says \
+         nothing about the valves or the curve.</p><ul>",
+    );
+    for line in missing(result, &rooms, options.settings.min_coverage) {
+        let _ = write!(html, "<li>{}</li>", escape(&line));
+    }
+    html.push_str("</ul>");
+    if !result.missed.is_empty() || !result.unrecorded.is_empty() {
+        let _ = write!(
+            html,
+            "<p>Check the thermometers named - a flat battery, a lost connection, Home \
+             Assistant down. If the gap lies at the start or the end of the run, move its \
+             first_day or last_day past it: {} days that agree are still enough. Otherwise \
+             repeat the run.</p>",
+            in_words(result.min_days)
+        );
+    }
+    if let (Some(_), Some(last)) = (result.ends_early(), result.run.last_day) {
+        let _ = write!(
+            html,
+            "<p>Take a fresh copy of the database, made after the run's last day, {}.</p>",
+            escape(&day_month(last))
+        );
+    }
+    html.push_str("</div>");
+    html
+}
+
+/// What is missing from a run, a plain sentence each: the days a thermometer covered too
+/// little of - days in a row with the same thermometers together - the rooms with no
+/// reading at all, and a database that ends before the run did.
+pub fn missing(result: &RunResult, rooms: &[&str], min_coverage: f64) -> Vec<String> {
+    let mut lines = Vec::new();
+    let missed = &result.missed;
+    let mut index = 0;
+    while index < missed.len() {
+        let first = &missed[index];
+        let mut last = index;
+        while last + 1 < missed.len()
+            && missed[last].date.succ_opt() == Some(missed[last + 1].date)
+            && missed[last + 1].outside.is_none() == first.outside.is_none()
+            && missed[last + 1].short == first.short
+        {
+            last += 1;
+        }
+        let mut who: Vec<String> = Vec::new();
+        if first.outside.is_none() {
+            who.push("the outside thermometer".to_string());
+        }
+        who.extend(first.short.iter().map(|room| rooms[*room].to_string()));
+        lines.push(if last == index {
+            format!(
+                "{}: {} covered less than {:.0}% of the day",
+                day_month(first.date),
+                joined(&who),
+                min_coverage * 100.0
+            )
+        } else {
+            format!(
+                "{} to {}: {} covered less than {:.0}% of each day",
+                day_month(first.date),
+                day_month(missed[last].date),
+                joined(&who),
+                min_coverage * 100.0
+            )
+        });
+        index = last + 1;
+    }
+    if !result.unrecorded.is_empty() {
+        let names: Vec<String> = result
+            .unrecorded
+            .iter()
+            .map(|room| rooms[*room].to_string())
+            .collect();
+        lines.push(format!(
+            "{}: no reading on any day of the run",
+            joined(&names)
+        ));
+    }
+    if let (Some(end), Some(last)) = (result.ends_early(), result.run.last_day) {
+        lines.push(format!(
+            "the database ends on {}, before the run's last day, {}",
+            day_month(end),
+            day_month(last)
+        ));
+    }
+    lines
+}
+
+/// What else is worth knowing about a run: weather that would not hold still, and how far
+/// a run still going was read.
+fn run_notes(result: &RunResult) -> String {
     let mut notes = Vec::new();
     if let Some(range) = result.outside_range
         && range > STEADY_OUTSIDE
@@ -1257,35 +1394,17 @@ fn run_notes(result: &RunResult, rooms: &[Label<'_>]) -> String {
             format_spread(STEADY_OUTSIDE)
         ));
     }
-    if !result.unrecorded.is_empty() {
-        let names: Vec<String> = result
-            .unrecorded
-            .iter()
-            .map(|room| format!("{} / {}", rooms[*room].floor, rooms[*room].name))
-            .collect();
-        notes.push(format!(
-            "{} {} not recorded on any day of the run, and {} left out of it.",
-            joined(&names),
-            if names.len() == 1 { "was" } else { "were" },
-            if names.len() == 1 { "is" } else { "are" }
-        ));
-    }
-    if !result.missed.is_empty() {
-        let days: Vec<String> = result.missed.iter().map(|day| day_month(*day)).collect();
-        notes.push(format!(
-            "Left out, recorded too thinly by the outside thermometer or a room's: {}.",
-            joined(&days)
-        ));
-    }
-    match (result.record_ends, result.run.last_day) {
-        (Some(end), None) if end >= result.run.first_day => notes.push(format!(
+    let read_to = result.days.last().map(|day| day.date);
+    match (read_to, result.until, result.run.last_day) {
+        (Some(end), Some(until), Some(last)) => notes.push(format!(
+            "Read up to {}, as --to ends the reading on {}; the run goes on to {}.",
+            day_month(end),
+            day_month(until),
+            day_month(last)
+        )),
+        (Some(end), _, None) => notes.push(format!(
             "Still going: read up to {}, the last day on record.",
             day_month(end)
-        )),
-        (Some(end), Some(last)) if end >= result.run.first_day => notes.push(format!(
-            "Read up to {}, the last day on record; the run goes on to {}.",
-            day_month(end),
-            day_month(last)
         )),
         _ => {}
     }
@@ -1938,9 +2057,9 @@ fn stylesheet() -> String {
     // the blue.
     let mut css = theme_stylesheet(
         "  --warm: #e34948;\n  --cool: #2a78d6;\n  --curve: #6a4ce2;\n  --good: #0a8a1f;\n\
-         \x20 --wait: #b87800;\n",
+         \x20 --wait: #b87800;\n  --error: #b3261e;\n",
         "  --warm: #e66767;\n  --cool: #3987e5;\n  --curve: #9887ef;\n  --good: #0aac23;\n\
-         \x20 --wait: #fbb315;\n",
+         \x20 --wait: #fbb315;\n  --error: #f2726b;\n",
     );
     css.push_str(CHROME_CSS);
     css.push_str(BALANCING_CSS);
@@ -1979,6 +2098,10 @@ const BALANCING_CSS: &str = "
 .chip::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-muted); }
 .chip.settled::before { background: var(--good); }
 .chip.settling::before { background: var(--wait); }
+.chip.missing { color: var(--ink); border-color: var(--error); }
+.chip.missing::before { background: var(--error); }
+.verdict.error { border-color: var(--error); margin-bottom: 0.5rem; }
+.verdict.error ul { margin: 0 0 0.5rem; padding-left: 1.2rem; color: var(--ink); }
 .comment {
   margin: 0.25rem 0 0.6rem;
   padding: 0.1rem 0 0.1rem 0.75rem;
@@ -2066,6 +2189,8 @@ const BALANCING_CSS: &str = "
 .days td.dev.cool::before { background: var(--cool); }
 .days td.settled { color: var(--ink); font-weight: 600; }
 .days tr.outside td { color: var(--ink-muted); }
+.days td.missing { color: var(--error); font-weight: 600; }
+.days thead th.gap { color: var(--error); }
 .checklist ol { margin: 0.25rem 0 0.75rem; padding-left: 1.3rem; max-width: 80ch; color: var(--ink-secondary); }
 .checklist li { margin: 0 0 0.4rem; }
 .checklist li strong { color: var(--ink); }

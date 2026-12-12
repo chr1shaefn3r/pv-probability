@@ -7,17 +7,15 @@ use std::fs;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use chrono_tz::Tz;
 use clap::Parser;
 use rayon::prelude::*;
 
 use ha_recorder::Sample;
-use ha_recorder::coverage::Coverage;
-use ha_recorder::model::Grouping;
 use ha_recorder::source::{LoadedSamples, SourceKind};
 use ha_recorder::timeutil::{day_to_date, local_day, parse_local_date};
-use ha_report::{format_duration, open_command};
+use ha_report::open_command;
 use ha_rooms::daily::{DayMean, daily_means, room_days};
 use ha_rooms::offset::{Finding, finding_lines};
 use ha_rooms::read::{read_room_thermometer, read_thermometer};
@@ -30,21 +28,34 @@ use hydronic_balancing::cli::Args;
 use hydronic_balancing::curve::{format_neigung, format_niveau, round_niveau};
 use hydronic_balancing::report::{
     ReportOptions, date_range, day_month, format_celsius, format_kelvin, format_spread, joined,
-    page,
+    missing, page,
 };
 use hydronic_balancing::runs::{Run, Runs};
 
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("Error: {error}");
-        for cause in error.chain().skip(1) {
-            eprintln!("  caused by: {cause}");
+    match run() {
+        Ok(Outcome::Read) => {}
+        // The report is written, but a run in it is not read: that is an error too.
+        Ok(Outcome::DataMissing) => std::process::exit(1),
+        Err(error) => {
+            eprintln!("Error: {error}");
+            for cause in error.chain().skip(1) {
+                eprintln!("  caused by: {cause}");
+            }
+            std::process::exit(1);
         }
-        std::process::exit(1);
     }
 }
 
-fn run() -> Result<()> {
+/// How a run of the tool ended, once the report is written.
+enum Outcome {
+    /// Every run could be read.
+    Read,
+    /// A run has data missing, and is not read.
+    DataMissing,
+}
+
+fn run() -> Result<Outcome> {
     let args = Args::parse();
     let mut config = args.resolve()?;
     let tz = config.recorder.tz;
@@ -59,7 +70,7 @@ fn run() -> Result<()> {
     let started = Instant::now();
     let conn = args.recorder.open(args.verbose > 0)?;
     if args.recorder.print_listing(&conn, tz)? {
-        return Ok(());
+        return Ok(Outcome::Read);
     }
     drop(conn);
 
@@ -192,30 +203,19 @@ fn run() -> Result<()> {
         settled_within: config.settled_within,
         settled_days: config.settled_days,
         min_coverage: config.min_day_coverage,
+        // The last day --to reads: a run going on beyond it is read as one still going.
+        until: config
+            .recorder
+            .to
+            .and_then(|to| day_to_date(local_day(to - 1, tz))),
     };
     let heating: Vec<_> = house.rooms().map(|(_, room)| room.heating).collect();
     let results = analyse(&runs, &heating, &outside.days, &rooms_days, settings);
     let curve = read_curve(&results);
-    let coverage = Coverage::describe(
-        &outside.loaded.samples,
-        outside.days.len() as u32,
-        outside
-            .days
-            .iter()
-            .filter(|day| day.covered_seconds >= 20.0 * 3_600.0)
-            .count() as u32,
-        &present_months(&outside.days),
-        Grouping::Month,
-        tz,
-        config.recorder.gap_threshold_seconds,
-    );
-
     let options = ReportOptions {
         outside_entity: args.outside_entity().to_string(),
         house: house.clone(),
         metadata: metadata(&args, &outside.loaded, tz, settings),
-        coverage: coverage.clone(),
-        tz,
         settings,
         room_notes,
         thermostats,
@@ -238,7 +238,7 @@ fn run() -> Result<()> {
     );
     let names: Vec<&str> = house.rooms().map(|(_, room)| room.name.as_str()).collect();
     for result in &results {
-        println!("{}", run_line(result, &names));
+        println!("{}", run_line(result, &names, settings));
     }
     if let Some(curve) = &curve {
         println!("{}", curve_line(curve));
@@ -264,13 +264,28 @@ fn run() -> Result<()> {
             if *days == 1 { "it is" } else { "they are" }
         );
     }
-    if let Some(coverage) = &coverage {
-        println!("{}", coverage_line(coverage, tz));
+    let missing: Vec<String> = results
+        .iter()
+        .filter(|result| result.data_missing())
+        .map(|result| result.run.number.to_string())
+        .collect();
+    if !missing.is_empty() {
+        eprintln!(
+            "error: {} {} {} data missing and {} not read; the report says what is missing",
+            if missing.len() == 1 { "run" } else { "runs" },
+            joined(&missing),
+            if missing.len() == 1 { "has" } else { "have" },
+            if missing.len() == 1 { "is" } else { "are" }
+        );
     }
 
     // The last line is the one worth copying.
     println!("\n{}", open_command(&args.out));
-    Ok(())
+    Ok(if missing.is_empty() {
+        Outcome::Read
+    } else {
+        Outcome::DataMissing
+    })
 }
 
 /// One thermometer read, its days counted, and what became of its offset.
@@ -339,7 +354,7 @@ fn window(runs: &[Run], from: Option<i64>, to: Option<i64>, tz: Tz) -> Result<Wi
 }
 
 /// A run in a line: where it stands, and what it asks for.
-fn run_line(result: &RunResult, rooms: &[&str]) -> String {
+fn run_line(result: &RunResult, rooms: &[&str], settings: Settings) -> String {
     let run = &result.run;
     let head = format!(
         "{} ({})",
@@ -356,11 +371,7 @@ fn run_line(result: &RunResult, rooms: &[&str]) -> String {
                 let last = result.days.len() - 1;
                 format!(
                     "not settled{} - {} from {} to {}",
-                    if result.record_ends.is_some() {
-                        " yet"
-                    } else {
-                        ""
-                    },
+                    if result.still_going() { " yet" } else { "" },
                     joined(&moved),
                     day_month(result.days[last + 1 - result.min_days].date),
                     day_month(result.days[last].date)
@@ -372,7 +383,11 @@ fn run_line(result: &RunResult, rooms: &[&str]) -> String {
                 if result.days.len() == 1 { "" } else { "s" },
                 result.min_days
             ),
-            Status::NotRecorded => "not recorded".to_string(),
+            Status::NotRecorded => "nothing on record yet".to_string(),
+            Status::DataMissing => format!(
+                "data missing, not read - {}",
+                missing(result, rooms, settings.min_coverage).join("; ")
+            ),
             Status::Settled { .. } => unreachable!("a settled run has its reading"),
         };
         return format!("{head}: {status}");
@@ -479,43 +494,6 @@ fn curve_line(reading: &CurveReading) -> String {
             )
         }
     }
-}
-
-/// Calendar months, zero-based, the outside thermometer recorded anything in.
-fn present_months(days: &[DayMean]) -> Vec<usize> {
-    let mut months: Vec<usize> = days
-        .iter()
-        .filter_map(DayMean::date)
-        .map(|date| date.month0() as usize)
-        .collect();
-    months.sort_unstable();
-    months.dedup();
-    months
-}
-
-/// One line saying what the recorder really covered.
-fn coverage_line(coverage: &Coverage, tz: Tz) -> String {
-    let (first, last) = coverage.local_dates(tz);
-    let span = match (first, last) {
-        (Some(first), Some(last)) => format!("{first} to {last}"),
-        _ => "unknown span".to_string(),
-    };
-    let outages = match coverage.longest_gap() {
-        Some(longest) => format!(
-            "{} outages over {} (longest {})",
-            coverage.gaps.len(),
-            format_duration(coverage.gap_threshold_seconds as f64),
-            format_duration(longest.seconds() as f64)
-        ),
-        None => format!(
-            "no outage over {}",
-            format_duration(coverage.gap_threshold_seconds as f64)
-        ),
-    };
-    format!(
-        "covers {span} ({} days): {} days observed ({} of them full days), {outages}",
-        coverage.span_days, coverage.observed_days, coverage.full_days
-    )
 }
 
 /// The facts worth recording in the report header.

@@ -63,8 +63,12 @@ pub struct Settings {
     /// How many whole days that agree a run is read over at least: enough to show a room
     /// still creeping a little each day.
     pub settled_days: usize,
-    /// How much of a day a thermometer must cover for the day to count.
+    /// How much of a day a thermometer must cover for the day to count; less is data
+    /// missing.
     pub min_coverage: f64,
+    /// The last day `--to` reads, if it gives one: a run going on beyond it is read up to
+    /// it, as one still going.
+    pub until: Option<NaiveDate>,
 }
 
 /// One day of a run that counted: the outside's mean and every room's, in °C.
@@ -83,6 +87,8 @@ pub enum Status {
     NotRecorded,
     /// Fewer whole days than a settled run needs.
     TooShort,
+    /// Data is missing from the run, so it is not read: see [`RunResult::data_missing`].
+    DataMissing,
     /// The rooms were still moving: the rooms whose daily means over the run's last days -
     /// as many as it is read over - lay further apart than the band, and how far they moved
     /// from the first of those days to the last, the most first.
@@ -179,26 +185,60 @@ pub struct CurveChange {
     pub fits: bool,
 }
 
+/// A day of a run that a thermometer covered too little of.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MissedDay {
+    pub date: NaiveDate,
+    /// The outside's mean, or `None` where its thermometer covered too little of the day.
+    pub outside: Option<f64>,
+    /// Every room's mean, in the rooms file's order: `None` where its thermometer covered
+    /// too little of the day, or has no reading on any day of the run.
+    pub rooms: Vec<Option<f64>>,
+    /// The rooms recorded in the run whose thermometers covered too little of the day.
+    pub short: Vec<usize>,
+}
+
 /// One run, read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunResult {
     pub run: Run,
     /// Its days that counted, in order.
     pub days: Vec<Day>,
-    /// Its days up to the last on record that did not count: the outside thermometer or a
-    /// room's covered too little of them.
-    pub missed: Vec<NaiveDate>,
-    /// Rooms not recorded on any day of the run, in the rooms file's order.
+    /// Its days up to the last read that a thermometer covered too little of.
+    pub missed: Vec<MissedDay>,
+    /// Rooms with no reading on any day of the run read, in the rooms file's order.
     pub unrecorded: Vec<usize>,
     /// The last day on record, when the run goes on beyond it - one still going, or one
     /// the database was copied before the end of.
     pub record_ends: Option<NaiveDate>,
+    /// The last day `--to` reads, when the run goes on beyond it.
+    pub until: Option<NaiveDate>,
     /// How far apart the outside's daily means lay over the run, in K.
     pub outside_range: Option<f64>,
     /// How many whole days that agree it is read over at least.
     pub min_days: usize,
     pub status: Status,
     pub settled: Option<Settled>,
+}
+
+impl RunResult {
+    /// Whether the run is still going as far as it is read: written down without a last
+    /// day, or going on beyond `--to`.
+    pub fn still_going(&self) -> bool {
+        self.run.last_day.is_none() || self.until.is_some()
+    }
+
+    /// The last day on record, when the database ends before a run that has ended.
+    pub fn ends_early(&self) -> Option<NaiveDate> {
+        self.record_ends.filter(|_| !self.still_going())
+    }
+
+    /// Whether data is missing from the run: a day a thermometer covered too little of, a
+    /// room with no reading at all, or a database that ends before the run did. A run with
+    /// data missing is not read - its means would not be the rooms' own.
+    pub fn data_missing(&self) -> bool {
+        !self.missed.is_empty() || !self.unrecorded.is_empty() || self.ends_early().is_some()
+    }
 }
 
 /// Read every run.
@@ -250,11 +290,14 @@ fn analyse_run(
     settings: Settings,
 ) -> RunResult {
     let wanted_end = run.last_day.unwrap_or(NaiveDate::MAX);
+    // --to cuts a run short as if it were still going.
+    let until = settings.until.filter(|until| *until < wanted_end);
+    let read_end = until.unwrap_or(wanted_end);
     let end = match record_end {
-        Some(record_end) => wanted_end.min(record_end),
+        Some(record_end) => read_end.min(record_end),
         None => run.first_day.pred_opt().unwrap_or(run.first_day),
     };
-    let record_ends = record_end.filter(|record_end| *record_end < wanted_end);
+    let record_ends = record_end.filter(|record_end| *record_end < read_end);
     let dates: Vec<NaiveDate> = run
         .first_day
         .iter_days()
@@ -262,60 +305,68 @@ fn analyse_run(
         .collect();
     let number = |date: &NaiveDate| date.num_days_from_ce();
 
-    // A room recorded on none of the run's days is left out of it, rather than leaving
-    // every day out.
+    // A room recorded on none of the run's days is named once rather than on every day.
     let present: Vec<bool> = rooms
         .iter()
         .map(|room| dates.iter().any(|date| room.contains_key(&number(date))))
         .collect();
-    let unrecorded = (0..rooms.len()).filter(|index| !present[*index]).collect();
+    let unrecorded = if dates.is_empty() {
+        Vec::new()
+    } else {
+        (0..rooms.len()).filter(|index| !present[*index]).collect()
+    };
 
     let mut days = Vec::with_capacity(dates.len());
     let mut missed = Vec::new();
     for date in &dates {
         let day = number(date);
-        let Some(outside) = outside.get(&day) else {
-            missed.push(*date);
-            continue;
-        };
         let means: Vec<Option<f64>> = rooms
             .iter()
             .zip(&present)
             .map(|(room, present)| present.then(|| room.get(&day).copied()).flatten())
             .collect();
-        if means
-            .iter()
-            .zip(&present)
-            .any(|(mean, present)| *present && mean.is_none())
-        {
-            missed.push(*date);
-            continue;
+        let short: Vec<usize> = (0..rooms.len())
+            .filter(|room| present[*room] && means[*room].is_none())
+            .collect();
+        match outside.get(&day) {
+            Some(outside) if short.is_empty() => days.push(Day {
+                date: *date,
+                outside: *outside,
+                rooms: means,
+            }),
+            outside => missed.push(MissedDay {
+                date: *date,
+                outside: outside.copied(),
+                rooms: means,
+                short,
+            }),
         }
-        days.push(Day {
-            date: *date,
-            outside: *outside,
-            rooms: means,
-        });
     }
 
     let outside_range = range(days.iter().map(|day| day.outside));
     let min_days = settings.settled_days;
-    let status = status(&days, settings.settled_within, min_days);
-    let settled = match status {
-        Status::Settled { from } => settle(run, heating, &days[from..], settings),
-        _ => None,
-    };
-    RunResult {
+    let mut result = RunResult {
         run: run.clone(),
         days,
         missed,
         unrecorded,
         record_ends,
+        until,
         outside_range,
         min_days,
-        status,
-        settled,
+        status: Status::NotRecorded,
+        settled: None,
+    };
+    // A run with data missing is not read at all.
+    if result.data_missing() {
+        result.status = Status::DataMissing;
+        return result;
     }
+    result.status = status(&result.days, settings.settled_within, min_days);
+    if let Status::Settled { from } = result.status {
+        result.settled = settle(run, heating, &result.days[from..], settings);
+    }
+    result
 }
 
 /// Largest less smallest, or `None` for nothing.
@@ -720,6 +771,7 @@ mod tests {
         settled_within: 0.4,
         settled_days: 3,
         min_coverage: 0.9,
+        until: None,
     };
 
     #[test]
@@ -796,16 +848,26 @@ mod tests {
             std::slice::from_ref(&living),
         );
         assert_eq!(results[0].status, Status::TooShort);
-        assert_eq!(results[1].status, Status::NotRecorded);
+        // A run that has ended, after the database does: data missing.
+        assert_eq!(results[1].status, Status::DataMissing);
         assert!(
             results[1].missed.is_empty(),
             "beyond the record, not missed"
         );
-        assert_eq!(results[1].record_ends, Some(date("2025-01-07")));
+        assert!(results[1].unrecorded.is_empty());
+        assert_eq!(results[1].ends_early(), Some(date("2025-01-07")));
+        // One still going, with nothing on record yet: simply not recorded yet.
+        let waiting = &radiators(
+            vec![run(1, "2025-02-01", None, &[21.0])],
+            &outside,
+            std::slice::from_ref(&living),
+        )[0];
+        assert_eq!(waiting.status, Status::NotRecorded);
+        assert!(!waiting.data_missing());
     }
 
     #[test]
-    fn a_day_a_room_missed_is_left_out_and_a_room_never_recorded_is_named() {
+    fn a_run_with_data_missing_is_not_read_and_says_what_is_missing() {
         let outside = days("2025-01-06", &[0.0, 0.0, 0.0, 0.0]);
         let mut living = days("2025-01-06", &[21.0, 21.0, 21.0, 21.0]);
         living[1].covered_seconds = 3_600.0;
@@ -814,14 +876,51 @@ mod tests {
             &outside,
             &[living, Vec::new()],
         )[0];
-        assert_eq!(result.missed, [date("2025-01-07")]);
-        assert_eq!(result.days.len(), 3);
+        assert_eq!(result.status, Status::DataMissing);
+        assert!(result.data_missing());
+        assert_eq!(result.settled, None, "not read");
+        assert_eq!(
+            result.missed,
+            [MissedDay {
+                date: date("2025-01-07"),
+                outside: Some(0.0),
+                rooms: vec![None, None],
+                short: vec![0],
+            }]
+        );
         assert_eq!(result.unrecorded, [1]);
-        let settled = result.settled.as_ref().unwrap();
-        assert_eq!(settled.rooms[1], None);
-        assert_eq!(settled.reference, 0);
-        assert!(settled.balanced());
-        assert!(settled.curve.fits);
+        assert_eq!(
+            result.days.len(),
+            3,
+            "the days that counted are kept for the table"
+        );
+    }
+
+    #[test]
+    fn to_cuts_a_run_short_as_if_it_were_still_going() {
+        let outside = days("2025-01-06", &[0.0; 4]);
+        let living = days("2025-01-06", &[21.0; 4]);
+        let runs = vec![run(1, "2025-01-06", Some("2025-01-12"), &[21.0])];
+        let read = |until| {
+            let settings = Settings { until, ..SETTINGS };
+            analyse(
+                &runs,
+                &[Heating::Radiator],
+                &outside,
+                std::slice::from_ref(&living),
+                settings,
+            )
+            .remove(0)
+        };
+        // Read to the end of the record, the run ends after it: data missing.
+        let whole = read(None);
+        assert_eq!(whole.ends_early(), Some(date("2025-01-09")));
+        assert_eq!(whole.status, Status::DataMissing);
+        // --to ends the reading on the 9th: still going, and read.
+        let cut = read(Some(date("2025-01-09")));
+        assert_eq!(cut.until, Some(date("2025-01-09")));
+        assert!(cut.still_going() && !cut.data_missing());
+        assert_eq!(cut.status, Status::Settled { from: 0 });
     }
 
     #[test]
@@ -978,6 +1077,7 @@ mod tests {
             missed: Vec::new(),
             unrecorded: Vec::new(),
             record_ends: None,
+            until: None,
             outside_range: Some(0.0),
             min_days: 3,
             status: Status::Settled { from: 0 },

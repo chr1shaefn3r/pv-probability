@@ -181,16 +181,20 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "Not settled yet",
         "A mild run",
         "Before every run",
+        "Five days at least, better a week",
         "No night setback",
         "every thermostat head off",
         "Every floor loop open",
-        "Five days at least, better a week",
         "Ground floor · underfloor",
         "heated from the floor on the same curve as the radiators",
     ] {
         assert!(html.contains(expected), "{expected}");
     }
     assert_eq!(html.matches("class=\"panel run\"").count(), 5);
+    assert!(
+        !html.contains("History"),
+        "a run with data missing is refused instead"
+    );
     assert_eq!(html.matches("<svg class=\"curve-chart\"").count(), 1);
 
     // Read a day into the first run, the report is waiting for it, and the later runs are
@@ -232,6 +236,63 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         html.contains("Office is listed as undersupplied: the curve is set for the other rooms")
     );
     assert!(html.contains("short: undersupplied"));
+
+    // Data missing: the kitchen's thermometer silent for a day of run 3, and run 5 written
+    // down as ended on a day after the database does. Neither run is read; the report is
+    // written all the same, and the tool says so and fails.
+    let conn = Connection::open(&db).unwrap();
+    let kitchen: i64 = conn
+        .query_row(
+            "SELECT id FROM statistics_meta WHERE statistic_id = 'sensor.kitchen_temperature'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    conn.execute(
+        "DELETE FROM statistics WHERE metadata_id = ?1 AND start_ts >= ?2 AND start_ts < ?3",
+        rusqlite::params![
+            kitchen,
+            ts("2025-01-26 23:00:00"),
+            ts("2025-01-27 23:00:00")
+        ],
+    )
+    .unwrap();
+    drop(conn);
+    let closed = scratch.path("closed.toml");
+    std::fs::write(
+        &closed,
+        example.replace(
+            "first_day = 2025-02-26\n",
+            "first_day = 2025-02-26\nlast_day = 2025-03-05\n",
+        ),
+    )
+    .unwrap();
+    let out = scratch.path("missing.html");
+    let output = hydronic_balancing(&db, &closed, &out, &[]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("error: runs 3 and 5 have data missing and are not read"),
+        "{stderr}"
+    );
+    let run = line(&stdout, "run 3 ");
+    assert!(
+        run.contains("data missing, not read - 27 Jan: Kitchen covered less than 90% of the day"),
+        "{run}"
+    );
+    let run = line(&stdout, "run 5 ");
+    assert!(
+        run.contains("the database ends on 28 Feb, before the run's last day, 5 Mar"),
+        "{run}"
+    );
+    assert!(stdout.trim_end().ends_with("missing.html"), "{stdout}");
+    let html = std::fs::read_to_string(&out).unwrap();
+    assert_eq!(
+        html.matches("Data missing: this run is not read").count(),
+        2
+    );
+    assert!(html.contains("Take a fresh copy of the database"));
 }
 
 #[test]

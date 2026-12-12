@@ -135,65 +135,13 @@ pub fn coverage_section(
     grouping: Grouping,
     min_days: Option<u32>,
 ) -> String {
-    let mut html = String::from("<section class=\"coverage-summary\">");
-    html.push_str(&coverage_facts(coverage, tz));
-
-    if !coverage.missing_facets.is_empty() {
-        let _ = write!(
-            html,
-            "<p>No data at all for {}.</p>",
-            escape(&coverage.missing_facets.join(", "))
-        );
-    }
-
-    if !coverage.covers_full_year() {
-        let _ = write!(
-            html,
-            "<p class=\"caution\">Less than a year of history: each {grouping} rests on a \
-             single season rather than an average of several, and the {grouping}s that are \
-             absent simply have not been recorded yet.</p>"
-        );
-    }
-    if coverage.is_sparse() {
-        html.push_str(
-            "<p class=\"caution\">Large parts of the span were never recorded, so treat \
-             the percentages as indicative.</p>",
-        );
-    }
-    if let Some(min_days) = min_days
-        && coverage.needs_caution()
-    {
-        let _ = write!(
-            html,
-            "<p>Every percentage in the plots above is conditional on the time that was \
-             actually recorded: a sunny week the recorder missed is not represented at \
-             all. The strip under each plot shows how many days back each hour, and hours \
-             backed by fewer than {min_days} days are hatched rather than coloured.</p>"
-        );
-    }
-    html.push_str("</section>");
-    html
-}
-
-/// The block that says what the recorder covered over a stretch a report chose itself -
-/// the span and the outages, without the cautions about a year's seasons that
-/// [`coverage_section`] adds for a report over the whole record.
-pub fn span_coverage_section(coverage: &Coverage, tz: Tz) -> String {
-    format!(
-        "<section class=\"coverage-summary\">{}</section>",
-        coverage_facts(coverage, tz)
-    )
-}
-
-/// The heading, the span the record covers and the outages within it.
-fn coverage_facts(coverage: &Coverage, tz: Tz) -> String {
     let (first, last) = coverage.local_dates(tz);
     let dates = match (first, last) {
         (Some(first), Some(last)) => format!("{first} to {last}"),
         _ => "an unknown span".to_string(),
     };
 
-    let mut html = String::new();
+    let mut html = String::from("<section class=\"coverage-summary\">");
     let _ = write!(
         html,
         "<h2>History</h2><p>Covers <strong>{}</strong> ({} days), with data on \
@@ -232,6 +180,41 @@ fn coverage_facts(coverage: &Coverage, tz: Tz) -> String {
             escape(&describe_gap(longest, tz))
         );
     }
+
+    if !coverage.missing_facets.is_empty() {
+        let _ = write!(
+            html,
+            "<p>No data at all for {}.</p>",
+            escape(&coverage.missing_facets.join(", "))
+        );
+    }
+
+    if !coverage.covers_full_year() {
+        let _ = write!(
+            html,
+            "<p class=\"caution\">Less than a year of history: each {grouping} rests on a \
+             single season rather than an average of several, and the {grouping}s that are \
+             absent simply have not been recorded yet.</p>"
+        );
+    }
+    if coverage.is_sparse() {
+        html.push_str(
+            "<p class=\"caution\">Large parts of the span were never recorded, so treat \
+             the percentages as indicative.</p>",
+        );
+    }
+    if let Some(min_days) = min_days
+        && coverage.needs_caution()
+    {
+        let _ = write!(
+            html,
+            "<p>Every percentage in the plots above is conditional on the time that was \
+             actually recorded: a sunny week the recorder missed is not represented at \
+             all. The strip under each plot shows how many days back each hour, and hours \
+             backed by fewer than {min_days} days are hatched rather than coloured.</p>"
+        );
+    }
+    html.push_str("</section>");
     html
 }
 
