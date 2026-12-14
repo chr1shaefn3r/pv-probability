@@ -694,8 +694,41 @@ pub fn synthetic_room_celsius(setpoint: f64, outside: f64, rng: &mut Lcg) -> f64
 /// limiters; the rest have radiators.
 pub const UNDERFLOOR: [bool; ROOMS.len()] = [false, true, false, false, true];
 
+/// Where a room's radiator valve or floor loop is set during a balancing run.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ValveSetting {
+    /// A radiator's Danfoss RA-N 15 valve, preset from 1 to 7 in half steps.
+    Preset(f64),
+    /// A radiator's valve at N: no presetting, fully open.
+    Open,
+    /// A floor loop's flow on its flow meter, in l/min.
+    Flow(f64),
+}
+
+/// The kv of a Danfoss RA-N 15 valve body at presettings 1 to 7 and at N, in m³/h.
+const RA_N_15: [f64; 8] = [0.04, 0.09, 0.16, 0.25, 0.36, 0.43, 0.52, 0.73];
+
+impl ValveSetting {
+    /// What it lets through: a valve's kv against its kv at N, a loop's flow in l/min.
+    fn throughput(self) -> f64 {
+        match self {
+            ValveSetting::Preset(presetting) => {
+                let presetting = presetting.clamp(1.0, 7.0);
+                let below = (presetting.floor() as usize).clamp(1, 7);
+                let above = (below + 1).min(7);
+                let kv = RA_N_15[below - 1]
+                    + (presetting - below as f64) * (RA_N_15[above - 1] - RA_N_15[below - 1]);
+                kv / RA_N_15[7]
+            }
+            ValveSetting::Open => 1.0,
+            ValveSetting::Flow(flow) => flow,
+        }
+    }
+}
+
 /// One run of the synthetic house's hydronic balancing: the days every valve was open and
-/// the doors shut, the heating curve the boiler ran on, and how far each valve was opened.
+/// the doors shut, the heating curve the boiler ran on, and where each valve and floor loop
+/// was set.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BalancingRun {
     /// The first day of the run, from 08:00 UTC: the morning the conditions were set up.
@@ -707,10 +740,15 @@ pub struct BalancingRun {
     pub niveau: f64,
     /// The outside's daily mean over the run, in °C: the weather held steady for it.
     pub outside: f64,
-    /// How much of its heating each room's valve or floor loop lets through, in [`ROOMS`]
-    /// order: 1 fully open, 0.5 throttled to half the heat.
-    pub valves: [f64; ROOMS.len()],
+    /// Where each room's radiator valve or floor loop was set, in [`ROOMS`] order.
+    pub settings: [ValveSetting; ROOMS.len()],
 }
+
+use ValveSetting::{Flow, Open, Preset};
+
+/// Where the synthetic house's valves and floor loops were found: every radiator valve at
+/// N, every floor loop at 2 l/min.
+pub const FOUND: [ValveSetting; ROOMS.len()] = [Open, Flow(2.0), Open, Open, Flow(2.0)];
 
 /// The balancing the synthetic house went through in January and February 2025, the
 /// winter after the two years the demo database has by default: generate it with 790
@@ -722,7 +760,7 @@ pub const BALANCING: [BalancingRun; 5] = [
         neigung: 1.4,
         niveau: 0.0,
         outside: -0.5,
-        valves: [1.0; ROOMS.len()],
+        settings: FOUND,
     },
     BalancingRun {
         first_day: "2025-01-15",
@@ -730,7 +768,7 @@ pub const BALANCING: [BalancingRun; 5] = [
         neigung: 1.4,
         niveau: -4.0,
         outside: 0.0,
-        valves: [0.97, 0.89, 1.0, 0.89, 1.0],
+        settings: [Preset(5.5), Flow(1.5), Open, Preset(4.5), Flow(2.0)],
     },
     BalancingRun {
         first_day: "2025-01-24",
@@ -738,7 +776,7 @@ pub const BALANCING: [BalancingRun; 5] = [
         neigung: 1.4,
         niveau: -4.0,
         outside: -0.5,
-        valves: [0.91, 0.89, 1.0, 0.84, 1.0],
+        settings: [Preset(4.0), Flow(1.5), Open, Preset(3.5), Flow(2.0)],
     },
     BalancingRun {
         first_day: "2025-02-08",
@@ -746,7 +784,7 @@ pub const BALANCING: [BalancingRun; 5] = [
         neigung: 1.4,
         niveau: -4.0,
         outside: 7.0,
-        valves: [0.91, 0.89, 1.0, 0.84, 1.0],
+        settings: [Preset(4.0), Flow(1.5), Open, Preset(3.5), Flow(2.0)],
     },
     BalancingRun {
         first_day: "2025-02-26",
@@ -754,12 +792,12 @@ pub const BALANCING: [BalancingRun; 5] = [
         neigung: 1.1,
         niveau: 2.0,
         outside: 3.0,
-        valves: [0.91, 0.89, 1.0, 0.66, 1.0],
+        settings: [Preset(4.0), Flow(1.5), Open, Preset(2.0), Flow(2.0)],
     },
 ];
 
 /// How the synthetic house's heating suits its rooms, in [`ROOMS`] order: how far above
-/// its setpoint each room settles with its valve or loop fully open on a heating curve of
+/// its setpoint each room settles with its valve or loop as [`FOUND`] on a heating curve of
 /// Neigung 1.2 and Niveau 0 at 0 °C outside, and the heat the household and the sun give it
 /// for free, as the kelvin it keeps the room above the outside on its own. The bedroom's
 /// radiator is far too big for it, the bathroom's floor a little small.
@@ -772,6 +810,19 @@ const EXPONENTS: (f64, f64) = (1.3, 1.1);
 /// The heating's mean water temperature below the supply, in kelvin: a radiator's, and a
 /// floor's behind its return temperature limiter.
 const WATER_BELOW_SUPPLY: (f64, f64) = (1.0, 2.5);
+/// How far each room's water cools on its way through, in [`ROOMS`] order, as a share of the
+/// supply's excess over the room: through a radiator with its valve at N, through a floor
+/// loop at 1 l/min. Old radiators on a strong pump: their water barely cools, so their
+/// valves hardly matter until well throttled.
+const WATER_COOLING: [f64; ROOMS.len()] = [0.10, 0.40, 0.08, 0.12, 0.45];
+
+/// The share of what unlimited water would give off that room `index`'s heating gives off
+/// at `setting`: `(1 - e^-ν) / ν`, ν its number of transfer units at that flow.
+fn share(index: usize, setting: ValveSetting) -> f64 {
+    let units = -(1.0 - WATER_COOLING[index]).ln() / setting.throughput();
+    -(-units).exp_m1() / units
+}
+
 /// How long a room takes to close all but a third of the way to where it settles, in
 /// hours: behind a radiator in a masonry house, and on a floor whose screed holds the heat.
 const ROOM_TIME_CONSTANTS: (f64, f64) = (20.0, 40.0);
@@ -831,7 +882,7 @@ pub fn balancing_rooms(run: &BalancingRun, outside: f64) -> [f64; ROOMS.len()] {
     let ratios = emitter_ratios();
     std::array::from_fn(|index| {
         settled_room(
-            ratios[index] * run.valves[index],
+            ratios[index] * share(index, run.settings[index]) / share(index, FOUND[index]),
             by_heating(index, EXPONENTS),
             EMITTERS[index].1,
             water(index, run.neigung, run.niveau, outside),
@@ -1168,7 +1219,7 @@ mod tests {
             neigung: 1.2,
             niveau: 0.0,
             outside: 0.0,
-            valves: [1.0; ROOMS.len()],
+            settings: FOUND,
         };
         let rooms = balancing_rooms(&open, 0.0);
         for (index, room) in rooms.iter().enumerate() {
@@ -1186,11 +1237,28 @@ mod tests {
             0.0,
         );
         assert!(lower.iter().zip(&rooms).all(|(lower, room)| lower < room));
-        let mut valves = [1.0; ROOMS.len()];
-        valves[3] = 0.7;
-        let throttled = balancing_rooms(&BalancingRun { valves, ..open }, 0.0);
-        assert!(throttled[3] < rooms[3] - 0.5);
+        let mut settings = FOUND;
+        settings[3] = Preset(3.0);
+        let throttled = balancing_rooms(&BalancingRun { settings, ..open }, 0.0);
+        assert!(
+            throttled[3] < rooms[3] - 0.5,
+            "{} {}",
+            throttled[3],
+            rooms[3]
+        );
         assert_eq!(throttled[0], rooms[0]);
+        // Half a step from N barely moves a radiator: its water hardly cools.
+        settings[3] = Preset(7.0);
+        let barely = balancing_rooms(&BalancingRun { settings, ..open }, 0.0);
+        assert!(
+            barely[3] < rooms[3] && barely[3] > rooms[3] - 0.3,
+            "{}",
+            barely[3]
+        );
+        // A floor loop at half its flow cools its room.
+        settings[1] = Flow(1.0);
+        let floor = balancing_rooms(&BalancingRun { settings, ..open }, 0.0);
+        assert!(floor[1] < rooms[1] - 0.5, "{} {}", floor[1], rooms[1]);
 
         // In the database, the last day of the first run is close to where it settles: the
         // radiator rooms closer than the floors, which follow more slowly.

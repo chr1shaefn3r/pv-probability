@@ -10,10 +10,12 @@ use rusqlite::Connection;
 use ha_rooms::rooms::Heating;
 use ha_rooms::rooms::House;
 use ha_testdb::{
-    self as testdb, BALANCING, Flavour, OUTSIDE_ENTITY, Outages, ROOMS, UNDERFLOOR, ts,
+    self as testdb, BALANCING, Flavour, OUTSIDE_ENTITY, Outages, ROOMS, UNDERFLOOR, ValveSetting,
+    ts,
 };
 
 use hydronic_balancing::runs::Runs;
+use hydronic_balancing::valves::{Setting, Valve};
 
 fn manifest(file: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(file)
@@ -33,9 +35,9 @@ fn the_example_runs_file_matches_the_demo_database() {
         .map(|(_, room)| room.heating == Heating::Underfloor)
         .collect();
     assert_eq!(floors, UNDERFLOOR);
-    let runs = Runs::read(&manifest("balancing.example.toml"), &house)
-        .expect("the example parses")
-        .runs;
+    let Runs { runs, valve } =
+        Runs::read(&manifest("balancing.example.toml"), &house).expect("the example parses");
+    assert_eq!(valve, Valve::RaN15);
     assert_eq!(runs.len(), BALANCING.len());
     let date = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
     for (run, demo) in runs.iter().zip(&BALANCING) {
@@ -44,6 +46,19 @@ fn the_example_runs_file_matches_the_demo_database() {
         assert_eq!(run.heizkurve.neigung, demo.neigung, "run {}", run.number);
         assert_eq!(run.heizkurve.niveau, demo.niveau, "run {}", run.number);
         assert_eq!(run.heizkurve.raumsoll, 20.0);
+        // Every valve and floor loop where the demo house had it.
+        let settings: Vec<Option<Setting>> = demo
+            .settings
+            .iter()
+            .map(|setting| {
+                Some(match setting {
+                    ValveSetting::Preset(presetting) => Setting::Preset(*presetting),
+                    ValveSetting::Open => Setting::Open,
+                    ValveSetting::Flow(flow) => Setting::Flow(*flow),
+                })
+            })
+            .collect();
+        assert_eq!(run.settings, settings, "run {}", run.number);
     }
     // The targets are what the demo house is heated to, but for the last run's bedroom.
     let setpoints: Vec<f64> = ROOMS.iter().map(|room| room.3).collect();
@@ -141,6 +156,21 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
 
     // Everything open on the curve as found: far too warm, the bedroom most of all, the
     // kitchen's floor too; the office the coldest radiator room, which the curve follows.
+    // The valves' first settings are guesses that fall short.
+    let next = |run: &str| -> String {
+        let mut lines = stdout.lines().skip_while(|line| !line.starts_with(run));
+        lines.next();
+        lines
+            .next()
+            .filter(|line| line.starts_with("  "))
+            .unwrap_or_default()
+            .to_string()
+    };
+    assert_eq!(
+        next("run 1 "),
+        "  set for the next run: Bedroom N to 4.5, Living room N to 5.5 and Kitchen 2.0 to 1.5 \
+         l/min"
+    );
     let run = line(&stdout, "run 1 ");
     assert!(
         run.contains("throttle Bedroom, Living room and Kitchen"),
@@ -153,17 +183,28 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         run.contains("(Office needs 2.1 K more supply than Living room would)"),
         "{run}"
     );
-    // The curve lowered as it said: it fits; two rooms still a little warm.
+    // The curve lowered as it said: it fits. The kitchen's loop landed; the two radiators
+    // fell short, and how far they moved says how far to go.
     let run = line(&stdout, "run 2 ");
-    assert!(run.contains("throttle Living room and Bedroom"), "{run}");
+    assert!(run.contains("throttle Bedroom and Living room"), "{run}");
     assert!(run.contains("the curve fits"), "{run}");
+    assert_eq!(
+        next("run 2 "),
+        "  set for the next run: Bedroom 4.5 to 3.5 and Living room 5.5 to 4"
+    );
     // Those two throttled further: balanced.
     let run = line(&stdout, "run 3 ");
     assert!(run.contains(": balanced;"), "{run}");
     assert!(run.contains("the curve fits"), "{run}");
-    // The same on mild days: the curve too steep, so too little in the mild.
+    assert_eq!(next("run 3 "), "");
+    // The same on mild days: the curve too steep, so too little in the mild. The spread
+    // shifts with the weather, so the valves stay.
     let run = line(&stdout, "run 4 ");
     assert!(run.contains("Niveau -4 to -2"), "{run}");
+    assert_eq!(
+        next("run 4 "),
+        "  a mild run: set the valves by a run below 5 °C"
+    );
     // The runs together ask for a flatter curve, which the last run is on, still settling.
     let run = line(&stdout, "run 5 ");
     assert!(run.contains("not settled yet - Bedroom"), "{run}");
@@ -187,6 +228,13 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "Every floor loop open",
         "Ground floor · underfloor",
         "heated from the floor on the same curve as the radiators",
+        "Living room 5.5 (was N) · Kitchen 1.5 l/min (was 2.0 l/min)",
+        "<h4>Set for the next run</h4>",
+        "<strong>Bedroom</strong>: valve from N to <strong>4.5</strong> - about",
+        "<strong>Kitchen</strong>: loop from 2.0 to <strong>1.5 l/min</strong>",
+        "Bedroom, Living room and Kitchen are first guesses",
+        "Bedroom and Living room from runs 1 and 2",
+        "throttle first → 3.5",
     ] {
         assert!(html.contains(expected), "{expected}");
     }

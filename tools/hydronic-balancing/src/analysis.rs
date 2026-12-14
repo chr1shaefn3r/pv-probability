@@ -25,6 +25,9 @@
 //! its reference room costs: how much less supply the next coldest would need. A room the
 //! runs file lists as undersupplied is never the reference: the curve is set for the
 //! others, and it is named as short of its target.
+//!
+//! Where the runs file says how every valve and floor loop was set, every settled run also
+//! says where to set them for the next one: [`advice`](crate::advice).
 
 use std::collections::HashMap;
 
@@ -34,8 +37,10 @@ use ha_recorder::timeutil::{DayNumber, day_to_date};
 use ha_rooms::daily::DayMean;
 use ha_rooms::rooms::Heating;
 
+use crate::advice::{self, Next};
 use crate::curve::{self, Heizkurve};
 use crate::runs::Run;
+use crate::valves::Valve;
 
 /// The outside's daily means may lie this far apart over a run, in kelvin, before the
 /// rooms' figures are worth less: a house follows the weather a day or more behind.
@@ -136,6 +141,9 @@ pub struct Settled {
     /// How far the reference room sits below the next coldest that could have been it,
     /// against their targets, when that is [`FAR_BELOW`] or more.
     pub far_below: Option<f64>,
+    /// What to do with every room's valve or floor loop before the next run, in the rooms
+    /// file's order; `None` for a room not recorded in the run.
+    pub next: Vec<Option<Next>>,
 }
 
 impl Settled {
@@ -243,12 +251,13 @@ impl RunResult {
 
 /// Read every run.
 ///
-/// `heating` is how every room is heated, and `outside` and `rooms` are daily means, the
-/// rooms in the rooms file's order; a day only counts where the outside and every room
-/// recorded in the run covered enough of it.
+/// `heating` is how every room is heated, `valve` the radiators' valve body, and `outside`
+/// and `rooms` are daily means, the rooms in the rooms file's order; a day only counts where
+/// the outside and every room recorded in the run covered enough of it.
 pub fn analyse(
     runs: &[Run],
     heating: &[Heating],
+    valve: Valve,
     outside: &[DayMean],
     rooms: &[Vec<DayMean>],
     settings: Settings,
@@ -267,7 +276,8 @@ pub fn analyse(
         .max()
         .and_then(|day| day_to_date(*day));
 
-    runs.iter()
+    let mut results: Vec<RunResult> = runs
+        .iter()
         .map(|run| {
             analyse_run(
                 run,
@@ -278,7 +288,9 @@ pub fn analyse(
                 settings,
             )
         })
-        .collect()
+        .collect();
+    advice::advise(&mut results, heating, valve);
+    results
 }
 
 fn analyse_run(
@@ -554,6 +566,7 @@ fn settle(run: &Run, heating: &[Heating], days: &[Day], settings: Settings) -> O
         supply,
         needed: supply + niveau,
         far_below,
+        next: vec![None; rooms],
     })
 }
 
@@ -742,6 +755,8 @@ mod tests {
             raumsoll_given: false,
             targets: targets.to_vec(),
             undersupplied: Vec::new(),
+            settings: vec![None; targets.len()],
+            changed: Vec::new(),
             comment: String::new(),
         }
     }
@@ -749,7 +764,7 @@ mod tests {
     /// Read runs in a house of radiators.
     fn radiators(runs: Vec<Run>, outside: &[DayMean], rooms: &[Vec<DayMean>]) -> Vec<RunResult> {
         let heating = vec![Heating::Radiator; rooms.len()];
-        analyse(&runs, &heating, outside, rooms, SETTINGS)
+        analyse(&runs, &heating, Valve::RaN15, outside, rooms, SETTINGS)
     }
 
     /// Whole days from `first` on, one mean per day.
@@ -906,6 +921,7 @@ mod tests {
             analyse(
                 &runs,
                 &[Heating::Radiator],
+                Valve::RaN15,
                 &outside,
                 std::slice::from_ref(&living),
                 settings,
@@ -969,7 +985,7 @@ mod tests {
             Some("2025-01-09"),
             &[21.0, 18.0, 18.0, 21.0],
         )];
-        let result = &analyse(&runs, &heating, &outside, &rooms, SETTINGS)[0];
+        let result = &analyse(&runs, &heating, Valve::RaN15, &outside, &rooms, SETTINGS)[0];
         assert_eq!(result.min_days, 3);
         let settled = result.settled.as_ref().unwrap();
         // The curve follows the radiators: the living room, half a kelvin over, is the
@@ -1000,7 +1016,7 @@ mod tests {
         let read = |listed: Vec<usize>| {
             let mut first = run(1, "2025-01-06", Some("2025-01-08"), &[21.0, 20.5, 21.0]);
             first.undersupplied = listed;
-            analyse(&[first], &heating, &outside, &rooms, SETTINGS)[0]
+            analyse(&[first], &heating, Valve::RaN15, &outside, &rooms, SETTINGS)[0]
                 .settled
                 .clone()
                 .unwrap()
@@ -1045,7 +1061,7 @@ mod tests {
                     settled_days,
                     ..SETTINGS
                 };
-                analyse(&runs, &[heating], &outside, &rooms, settings)[0]
+                analyse(&runs, &[heating], Valve::RaN15, &outside, &rooms, settings)[0]
                     .status
                     .clone()
             };
@@ -1102,6 +1118,7 @@ mod tests {
                 supply: base.heizkurve.supply(outside),
                 needed,
                 far_below: None,
+                next: vec![None; 5],
             }),
         }
     }

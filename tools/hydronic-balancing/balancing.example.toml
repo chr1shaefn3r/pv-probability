@@ -7,11 +7,12 @@
 #     --rooms tools/heating-energy/rooms.example.toml \
 #     --runs tools/hydronic-balancing/balancing.example.toml
 #
-# A run is the days the conditions held: every valve and floor loop open, the interior
-# doors shut, no night setback, the heating curve left alone. Write a run down when you set it up, and
-# leave out its last_day while it is still going; the report reads it up to the last day on
-# record and says when the rooms have settled. Then write down the last day, make the
-# change the report suggests, and start the next run.
+# A run is the days the conditions held: every thermostat head off and every floor loop's
+# actuator open, so only the valves' presettings and the loops' flow meters hold the water
+# back; the interior doors shut, no night setback, the heating curve left alone. Write a run
+# down when you set it up, and leave out its last_day while it is still going; the report
+# reads it up to the last day on record and says when the rooms have settled. Then write
+# down the last day, make the changes the report suggests, and start the next run.
 #
 # A run is only read when every thermometer covered every day of it: with a day missing -
 # a flat battery, Home Assistant down - the report says what is missing instead, and how
@@ -34,8 +35,20 @@
 # temperature limiters: the curve is read from the radiator rooms, and a floor is
 # throttled or opened at its loop.
 #
-# comment is for what was changed before the run, valve by valve, and anything else worth
-# knowing later. It is shown in the report as written, line breaks included.
+# settings says where every radiator valve and floor loop was set for the run: a radiator by
+# its valve's presetting, 1 to 7 in half steps or "N" for none - fully open - and a floor
+# loop by its flow meter, in l/min. Name every room in the first run; a later run names
+# only the ones it changed, and every other keeps its setting from the run before. The
+# report then says where to set each for the next run. Its first suggestion for a valve is
+# a guess; once the valve has run at two settings, the next is read from how far its room
+# moved.
+#
+# valve, at the top of the file before [targets], is the radiators' valve body, which the
+# presettings are read by: "RA-N 15" for 1/2" pipe, the usual one and the default;
+# "RA-N 10" for 3/8", "RA-N 20" for 3/4". The size is the pipe's at the valve.
+#
+# comment is for what was changed before the run and anything else worth knowing later. It
+# is shown in the report as written, line breaks included.
 #
 # The curve is set for the coldest room against its target: the lowest curve that heats
 # every room. A room whose radiator is too small for the supply you want - an old radiator
@@ -48,6 +61,8 @@
 # A run's own undersupplied = [...] replaces the list for that run - after a bigger
 # radiator went in, say.
 
+valve = "RA-N 15"
+
 [targets]
 default = 20
 "Living room" = 21
@@ -59,24 +74,27 @@ Bathroom = 22
 first_day = 2025-01-06
 last_day = 2025-01-12
 heizkurve = { neigung = 1.4, niveau = 0 }
+settings = { "Living room" = "N", Kitchen = 2.0, Office = "N", Bedroom = "N", Bathroom = 2.0 }
 comment = """
 Everything as found: the curve as the installer left it, every thermostat head off and every
-valve insert at 6, fully open; every floor loop's actuator off and its flow meter fully open."""
+valve at N, fully open; every floor loop's actuator off, its flow meter as the installer set it."""
 
 [[run]]
 first_day = 2025-01-15
 last_day = 2025-01-21
 heizkurve = { neigung = 1.4, niveau = -4 }
+settings = { "Living room" = 5.5, Kitchen = 1.5, Bedroom = 4.5 }
 comment = """
-Niveau 0 to -4, as run 1 suggested.
-Inserts: bedroom 6 to 4, living room 6 to 5.5. Kitchen loop 3.0 to 2.7 l/min."""
+Niveau 0 to -4, and the valves as run 1 suggested: bedroom N to 4.5, living room N to 5.5,
+kitchen loop 2.0 to 1.5 l/min."""
 
 [[run]]
 first_day = 2025-01-24
 last_day = 2025-01-30
 heizkurve = { neigung = 1.4, niveau = -4 }
+settings = { "Living room" = 4, Bedroom = 3.5 }
 comment = """
-Inserts: bedroom 4 to 3.5, living room 5.5 to 4.5, as run 2 suggested."""
+Living room 5.5 to 4, bedroom 4.5 to 3.5, as run 2 suggested."""
 
 [[run]]
 first_day = 2025-02-08
@@ -89,6 +107,7 @@ Nothing changed: the same settings as run 3, on mild days, for the slope of the 
 first_day = 2025-02-26
 heizkurve = { neigung = 1.1, niveau = 2 }
 targets = { Bedroom = 17 }
+settings = { Bedroom = 2 }
 comment = """
 The curve the runs together asked for: Neigung 1.4 to 1.1, Niveau -4 to +2.
-We sleep cooler from now on: bedroom target 18.5 to 17, its insert 3.5 to 2."""
+We sleep cooler from now on: bedroom target 18.5 to 17, its valve 3.5 to 2."""

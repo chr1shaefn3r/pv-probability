@@ -13,11 +13,16 @@
 //! 3. [`curve`] knows the Vitotronic's heating curve: the supply temperature a Neigung and
 //!    a Niveau ask for, what moves every room by a degree, and the curve through what the
 //!    runs needed.
-//! 4. [`report`] writes every run, one after the other, as a self-contained HTML page,
+//! 4. [`valves`] knows the radiators' Danfoss RA-N presettings and the floor loops' flows,
+//!    and how far moving one moves its room; [`advice`] suggests where to set each for the
+//!    next run, from how far its room settled and how it moved before.
+//! 5. [`report`] writes every run, one after the other, as a self-contained HTML page,
 //!    ending with what each run has to make sure of.
 
+pub mod advice;
 pub mod analysis;
 pub mod cli;
 pub mod curve;
 pub mod report;
 pub mod runs;
+pub mod valves;

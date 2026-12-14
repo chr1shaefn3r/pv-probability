@@ -18,10 +18,12 @@ and how far apart they settle says everything:
 database over the days of each run, and says both: what to throttle, and where the heating
 curve of a Viessmann Vitotronic should go. Runs at different outside temperatures together
 tell the curve's slope as well as its level. You keep the record - the days, the curve,
-every room's target and what was changed - in a [runs file](#the-runs-file) beside the
-rooms file, and the report reads it back run by run.
+every room's target, where every valve and floor loop was set and what else was changed -
+in a [runs file](#the-runs-file) beside the rooms file, and the report reads it back run by
+run. With the settings recorded, every run also says [where to set each valve and
+loop](#valve-settings) for the next one: a Danfoss RA-N presetting, a flow in l/min.
 
-![The runs at a glance, and what the first run says: throttle the bedroom, the living room and the kitchen's floor, and lower the Niveau](docs/example-light.png)
+![The runs at a glance, and what the first run says: throttle the bedroom, the living room and the kitchen's floor, with the presettings and the flow to try, and lower the Niveau](docs/example-light.png)
 
 *(From the synthetic [demo database](../../README.md#quick-start) with 790 days: a
 two-storey house with radiators, and floor heating in the kitchen and the bathroom on the
@@ -43,13 +45,16 @@ hydronic-balancing --db ha.db --outside-entity sensor.outdoor_temperature \
 ```
 
 ```
-wrote hydronic-balancing.html: 5 runs, 4 settled, 73 kB, 6.45ms
+wrote hydronic-balancing.html: 5 runs, 4 settled, 76 kB, 7.74ms
 run 1 (6 to 12 January 2025): settled over 3 days at -0.5 °C outside - spread 2.2 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +2.2 K (Office needs 2.1 K more supply than Living room would): Niveau 0 to -4
-run 2 (15 to 21 January 2025): settled over 6 days at 0.1 °C outside - spread 0.9 K: throttle Living room and Bedroom; Office coldest radiator room against its target at +0.1 K: the curve fits
-run 3 (24 to 30 January 2025): settled over 7 days at -0.5 °C outside - spread 0.4 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
-run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside - spread 1.3 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
+  set for the next run: Bedroom N to 4.5, Living room N to 5.5 and Kitchen 2.0 to 1.5 l/min
+run 2 (15 to 21 January 2025): settled over 5 days at 0.1 °C outside - spread 1.2 K: throttle Bedroom and Living room; Office coldest radiator room against its target at +0.1 K: the curve fits
+  set for the next run: Bedroom 4.5 to 3.5 and Living room 5.5 to 4
+run 3 (24 to 30 January 2025): settled over 5 days at -0.5 °C outside - spread 0.6 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
+run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside - spread 1.4 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
+  a mild run: set the valves by a run below 5 °C
 run 5 (from 26 February 2025): not settled yet - Bedroom -1.2 K from 26 Feb to 28 Feb
-heizkurve: Neigung 1.1, Niveau +2 - runs 1, 2, 3 and 4 (8.2 K apart outside) ask for Neigung 1.1, Niveau +2
+heizkurve: Neigung 1.1, Niveau +2 - runs 1, 2, 3 and 4 (8.1 K apart outside) ask for Neigung 1.1, Niveau +2
 
 open /home/you/hydronic-balancing.html
 ```
@@ -67,9 +72,10 @@ The report has, from the top:
   it gave and the outside; then two verdicts side by side - **Spread**, for the valves and
   loops, and **Heizkurve**, for the curve - and a chart of every room against its target,
   the reference room's line dashed and the band within the tolerance of it shaded. A bar
-  reaching past the band is a valve or a loop to set; hovering a bar says by how much. The
-  table below it gives the same in figures, and every day of the run opens below that, each
-  room's daily mean against its target.
+  reaching past the band is a valve or a loop to set; hovering a bar says by how much. With
+  the settings recorded, **Spread** ends with where to set each for the next run. The table
+  below gives the same in figures, where every valve and loop was set among them, and every
+  day of the run opens below that, each room's daily mean against its target.
 * **Heizkurve**: the curve the runs together ask for, drawn against the curves they ran on,
   with what each run gave and what it needed.
 * **Before every run**: what every run has to make sure of, so that its rooms say
@@ -104,7 +110,7 @@ limiters, say - change three things:
 A house heated from the floor alone has no radiator to follow: its reference room is then
 the coldest floor.
 
-![The first run's rooms, floors among the radiators: the kitchen's floor throttled at its loop, the bathroom's as it is](docs/floors-light.png)
+![The first run's rooms, floors among the radiators: where each valve and loop was set, the kitchen's loop to be turned down to 1.5 l/min, the bathroom's as it is](docs/floors-light.png)
 
 ## Undersupplied rooms
 
@@ -131,11 +137,68 @@ for that run, and a room is named alone or as `"First floor / Bathroom"`.
 
 ![The first run read with the office listed as undersupplied: the living room sets the curve, the office stays 1.3 K short, and the floors are to be opened at their loops](docs/undersupplied-light.png)
 
+## Valve settings
+
+Write down where every valve and floor loop was set, and every settled run says where to
+set them for the next:
+
+```toml
+valve = "RA-N 15"
+
+[[run]]
+settings = { "Living room" = "N", Bedroom = "N", Kitchen = 2.0, Bathroom = 2.0 }
+
+[[run]]
+settings = { Bedroom = 4.5, Kitchen = 1.5 }
+```
+
+A radiator is set by its valve's presetting: 1 to 7 in half steps, or `"N"` for none -
+fully open, as a Danfoss RA-N comes. A floor loop is set by its flow meter on the manifold,
+in l/min. The first run names every room; a later run names the ones it changed, and every
+other keeps its setting from the run before. `valve`, at the top of the file, is the
+radiators' valve body, which the presettings are read by - `"RA-N 15"` for ½" pipe, the
+usual one and the default, `"RA-N 10"` for ⅜", `"RA-N 20"` for ¾". The size is the pipe's
+at the valve.
+
+* **A room too warm is throttled until it would settle level with the reference room**,
+  a floor below a radiator reference opened until it would, and a throttled reference
+  opened to N again - unless the run is balanced. The setting closest to that is suggested,
+  with how far the room should move; of two about as close, the smaller step.
+* **Less water does not cut a radiator's heat in step.** The water cools further on its way
+  through, and at a generous flow hardly at all: by the textbook law of a heat exchanger, a
+  radiator gives off `(1 - e^-ν) / ν` of what unlimited water would give, ν growing as the
+  flow falls. So a valve does little between N and 5 and a lot between 3 and 1 - which is
+  why balancing by hand takes so many runs. The flow at each presetting is Danfoss's kv from
+  the [RA-N data sheet](https://assets.danfoss.com/documents/latest/74948/AI147386403838de-010402.pdf).
+* **The first suggestion for a valve is a guess.** How far a radiator's water cools at N
+  depends on the radiator and the pump, and is not known until the valve has been moved. It
+  is taken to be a quarter of the supply's excess over the room - a half for a floor loop
+  at 1 l/min: more than in most houses, so a valve is taken to act more strongly than it
+  likely does, and a first step falls short rather than overshooting.
+* **Every later one is measured.** Once a room has settled at two settings, how far it
+  moved says how strongly its valve acts, and the next suggestion is read from that. Its
+  balance - how much it loses to the outside for what its heating gives off - is taken
+  against the reference room's in every run, which takes up whatever moved every room
+  alike: the weather, the sun, the curve. A room that moved as no valve moves a room - too
+  little, too far or the wrong way - is named, and gets a guess again: was its setting
+  really changed, and written down as it is?
+* **A mild run suggests nothing.** Above 5 °C outside the spread shifts with the weather,
+  and the valves have to suit the cold; a mild run's rooms do not count towards how a valve
+  acts either.
+
+In the demo house, the first run's guesses land the kitchen's floor and leave the bedroom
+and the living room still warm - their old radiators' water barely cools - and the second
+run's measured steps balance them.
+
+![The second run's spread verdict: the bedroom and the living room still warm, and their next presettings read from how they moved since the first run](docs/settings-light.png)
+
 ## The runs file
 
 The balancing's record, one `[[run]]` after the other, in TOML:
 
 ```toml
+valve = "RA-N 15"
+
 [targets]
 default = 20
 "Living room" = 21
@@ -146,17 +209,17 @@ Bathroom = 22
 first_day = 2025-01-06
 last_day = 2025-01-12
 heizkurve = { neigung = 1.4, niveau = 0 }
+settings = { "Living room" = "N", Kitchen = 2.0, Office = "N", Bedroom = "N", Bathroom = 2.0 }
 comment = """
-Everything as found: every thermostat head off and every valve insert at 6, fully open;
-every floor loop's actuator off and its flow meter fully open."""
+Everything as found: every thermostat head off and every valve at N, fully open; every floor
+loop's actuator off, its flow meter as the installer set it."""
 
 [[run]]
 first_day = 2025-01-15
 heizkurve = { neigung = 1.4, niveau = -4 }
 targets = { Bedroom = 18 }
-comment = """
-Niveau 0 to -4, as run 1 suggested.
-Inserts: bedroom 6 to 4, living room 6 to 5.5. Kitchen loop 3.0 to 2.7 l/min."""
+settings = { "Living room" = 5.5, Kitchen = 1.5, Bedroom = 4.5 }
+comment = "Niveau 0 to -4, and the valves, as run 1 suggested."
 ```
 
 * **`first_day`** and **`last_day`**: the days the conditions held, both included. The last
@@ -170,21 +233,27 @@ Inserts: bedroom 6 to 4, living room 6 to 5.5. Kitchen loop 3.0 to 2.7 l/min."""
   `"First floor" = { Bathroom = 22 }` - and `default` stands for every room not named. A
   run's own `targets` override them for that run alone. Every room in the rooms file needs
   one, from 10 to 30 °C.
-* **`comment`**: what was changed before the run, valve by valve and loop by loop, and
-  anything else worth knowing later. The report shows it as written, line breaks included.
+* **`settings`**: where every radiator valve and floor loop was set - [see
+  above](#valve-settings). A run names the ones it changed; every other keeps its setting
+  from the run before. A room is named alone or as `"First floor / Bathroom"`.
+* **`comment`**: what was changed before the run and anything else worth knowing later.
+  The report shows it as written, line breaks included.
 * **`undersupplied`**: the rooms the curve is not raised for - [see
   above](#undersupplied-rooms). At the top of the file it holds for every run, and below
   `[[run]]` for that run alone.
+* **`valve`**: at the top of the file, the radiators' valve body - `"RA-N 15"` if left
+  out.
 
 [`balancing.example.toml`](balancing.example.toml) is a complete one, matching the demo
 database. Mistakes are named rather than guessed around: an unknown key, a room the rooms
 file does not have, a room without a target, a curve no Vitotronic can be set to, runs out
-of order or overlapping, a run without a `last_day` that is not the last, and
-`undersupplied` written below `[targets]` - where TOML counts it as a target - all stop the
-tool with the run or the room named in the message.
+of order or overlapping, a run without a `last_day` that is not the last, a presetting
+between half steps, a flow for a radiator or a presetting for a floor, and `undersupplied`
+or `valve` written below `[targets]` - where TOML counts it as a target - all stop the tool
+with the run or the room named in the message.
 
-The tool never knows how far a valve is open - only you do, so write it in the comment. It
-assumes the reference room's valve stays fully open, and says so.
+Without `settings`, the tool never knows how far a valve is open: it says which to throttle
+but not to what, and assumes the reference room's valve stays fully open.
 
 ## How a run is read
 
@@ -291,10 +360,10 @@ The report ends with what every run has to make sure of - and the run's comment 
 to note anything that did not hold:
 
 1. **Every valve open.** Thermostat heads off, or turned to their highest setting; smart
-   thermostats set to their maximum, so they never close. The valve inserts or return
-   valves stay where this run tests them - fully open on the first run. With floors, **every
-   floor loop open** too: the actuators on the manifold off or powered open, and every
-   loop's flow meter where this run tests it.
+   thermostats set to their maximum, so they never close. The valves' presettings stay
+   where the runs file records them - fully open, at N, on the first run. With floors,
+   **every floor loop open** too: the actuators on the manifold off or powered open, and
+   every loop's flow meter where the runs file records it.
 2. **Interior doors shut**, so a warm room cannot heat the one next to it.
 3. **No night setback.** The boiler on permanent normal heating, no reduced phases, no
    holiday programme, and no room thermostat steering it.
@@ -307,7 +376,8 @@ to note anything that did not hold:
    an offset setting, as a radiator thermostat does, is named under the list.
 8. **Five days at least, better a week**: a day or two for the house to settle, and three
    that agree.
-9. **One change between runs, written down**: which valve or loop, from what to what.
+9. **Every change between runs written down**: where every valve and loop was set, and
+   anything else in the comment.
 
 ![A run still going, in the dark theme: the bedroom still falling towards its new target](docs/settling-dark.png)
 
@@ -317,7 +387,7 @@ to note anything that did not hold:
 |---|---|---|
 | `--outside-entity <ID>` | required | The outdoor thermometer, e.g. `sensor.outdoor_temperature` |
 | `--rooms <FILE>` | required | The [rooms file](../heating-energy/README.md#the-rooms-file): floors, rooms, their thermometers, and which are heated from the floor |
-| `--runs <FILE>` | required | The [runs file](#the-runs-file): every run's days, curve, targets and comment |
+| `--runs <FILE>` | required | The [runs file](#the-runs-file): every run's days, curve, targets, valve settings and comment |
 | `--tolerance <K>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far the reference room may sit from its target before the curve should move |
 | `--settled-within <K>` | `0.4` | How far a room's daily means may stray over the days a run is read over |
 | `--settled-days <N>` | `3` | How many whole days that agree a run is read over at least: 2 for a light house in a hurry, 4 for a very heavy one |
@@ -342,7 +412,13 @@ thermometer in the same room for every run.
 * **The supply the curve asks for, not the one delivered.** The tool works the supply out
   from the curve recorded for the run, not from the boiler, so a boiler that cannot reach
   it shows up as a curve that seems to give too little.
-* **A floor is judged against the radiators.** Its return temperature limiter or loop sets
-  it, not the curve; the report says which way to turn it, not how far.
+* **A floor is judged against the radiators.** Its loop sets it, not the curve; the report
+  says how far to turn its flow meter where the runs file records it, and which way where
+  it does not. A floor set by a return temperature limiter has no setting the tool reads.
+* **Danfoss RA-N valves.** The presettings are read by Danfoss's kv table, taken with a
+  thermostat head 2 K from closing; with the head off a valve passes a little more, most at
+  its highest settings. Each room's own runs correct for that, as they do for a valve of
+  another make given as the RA-N presetting that lets about as much through. A suggested
+  floor flow goes up to 5 l/min, whether the loop gets there or not.
 * **A room with two kinds of heating counts as one.** Name the one that does most of the
   heating.

@@ -45,6 +45,21 @@
 //! A run's own `undersupplied` replaces the file's for that run - after a bigger radiator
 //! went in, say. A room is named alone, or as `"First floor / Bathroom"` where two floors
 //! have one of that name.
+//!
+//! A run may say where every valve and floor loop was set, for the report to suggest where
+//! to set them next:
+//!
+//! ```toml
+//! valve = "RA-N 15"
+//!
+//! [[run]]
+//! settings = { "Living room" = "N", Bedroom = 4, Kitchen = 1.5 }
+//! ```
+//!
+//! A radiator's valve by its presetting, 1 to 7 in half steps or `"N"`, and a floor loop
+//! by its flow in l/min, as the rooms file's `heating` says the room is heated. A run names
+//! the ones it changed; every other room keeps the setting of the run before. `valve`, at
+//! the top of the file, is the valve body the presettings are read by - [`Valve`].
 
 use std::path::Path;
 
@@ -53,9 +68,10 @@ use chrono::NaiveDate;
 use serde::Deserialize;
 use toml::Value;
 
-use ha_rooms::rooms::House;
+use ha_rooms::rooms::{Heating, House};
 
 use crate::curve::{self, DEFAULT_RAUMSOLL, Heizkurve};
+use crate::valves::{FLOWS, Setting, Valve};
 
 /// The targets a room may have, in °C.
 pub const TARGETS: std::ops::RangeInclusive<f64> = 10.0..=30.0;
@@ -64,6 +80,8 @@ pub const TARGETS: std::ops::RangeInclusive<f64> = 10.0..=30.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Runs {
     pub runs: Vec<Run>,
+    /// The radiators' valve body, which their presettings are read by.
+    pub valve: Valve,
 }
 
 /// One run of the balancing.
@@ -82,6 +100,11 @@ pub struct Run {
     /// The rooms the curve is not raised for, as their radiators are too small for it, by
     /// their place in the rooms file's order.
     pub undersupplied: Vec<usize>,
+    /// Where every room's valve or floor loop was set, in the rooms file's order: `None`
+    /// for one no run so far has given.
+    pub settings: Vec<Option<Setting>>,
+    /// The rooms whose setting the run changed, with where it was set before.
+    pub changed: Vec<(usize, Setting)>,
     /// What was changed before the run, and anything else worth keeping, as written.
     pub comment: String,
 }
@@ -98,6 +121,7 @@ impl Run {
 struct File {
     targets: Option<toml::Table>,
     undersupplied: Option<Vec<String>>,
+    valve: Option<String>,
     #[serde(default)]
     run: Vec<RunEntry>,
 }
@@ -110,6 +134,7 @@ struct RunEntry {
     heizkurve: Option<HeizkurveEntry>,
     targets: Option<toml::Table>,
     undersupplied: Option<Vec<String>>,
+    settings: Option<toml::Table>,
     #[serde(default)]
     comment: String,
 }
@@ -172,6 +197,16 @@ impl Runs {
             Some(names) => rooms_named(names, house, "undersupplied")?,
             None => Vec::new(),
         };
+        let valve = match &file.valve {
+            Some(name) => Valve::parse(name).with_context(|| {
+                format!(
+                    "valve is {name:?}; the presettings are read for a Danfoss {}",
+                    Valve::names()
+                )
+            })?,
+            None => Valve::default(),
+        };
+        let mut settings: Vec<Option<Setting>> = vec![None; house.room_count()];
 
         let mut runs: Vec<Run> = Vec::with_capacity(file.run.len());
         let count = file.run.len();
@@ -262,6 +297,18 @@ impl Runs {
                 None => shared_undersupplied.clone(),
             };
 
+            let mut changed = Vec::new();
+            if let Some(table) = &entry.settings {
+                for (room, setting) in room_settings(table, house, &format!("{label}'s settings"))?
+                {
+                    if let Some(before) = settings[room].filter(|before| *before != setting) {
+                        changed.push((room, before));
+                    }
+                    settings[room] = Some(setting);
+                }
+                changed.sort_by_key(|(room, _)| *room);
+            }
+
             runs.push(Run {
                 number,
                 first_day,
@@ -274,10 +321,12 @@ impl Runs {
                 raumsoll_given: heizkurve.raumsoll.is_some(),
                 targets: room_targets,
                 undersupplied,
+                settings: settings.clone(),
+                changed,
                 comment: entry.comment.trim().to_string(),
             });
         }
-        Ok(Runs { runs })
+        Ok(Runs { runs, valve })
     }
 }
 
@@ -333,6 +382,51 @@ fn room_named(name: &str, house: &House) -> Result<usize> {
     }
 }
 
+/// A run's settings table: every room it names, by its place in the rooms file's order,
+/// with where its valve or floor loop was set.
+fn room_settings(table: &toml::Table, house: &House, whose: &str) -> Result<Vec<(usize, Setting)>> {
+    let heatings: Vec<Heating> = house.rooms().map(|(_, room)| room.heating).collect();
+    let mut found = Vec::with_capacity(table.len());
+    for (name, value) in table {
+        let room = room_named(name, house).with_context(|| format!("{whose} names {name:?}"))?;
+        let what = format!("{whose}: {name}");
+        let number = match value {
+            Value::Integer(whole) => Some(*whole as f64),
+            Value::Float(number) => Some(*number),
+            _ => None,
+        };
+        let setting = match heatings[room] {
+            Heating::Radiator => match (value, number) {
+                (Value::String(text), _) if text.trim().eq_ignore_ascii_case("n") => Setting::Open,
+                (_, Some(presetting))
+                    if (1.0..=7.0).contains(&presetting) && (presetting * 2.0).fract() == 0.0 =>
+                {
+                    Setting::Preset(presetting)
+                }
+                _ => bail!(
+                    "{what} is {value}; a radiator valve is preset from 1 to 7 in half steps, or \
+                     \"N\" for none - a floor loop's flow would need heating = \"underfloor\" \
+                     in the rooms file"
+                ),
+            },
+            Heating::Underfloor => match number {
+                Some(flow) if flow.is_finite() && FLOWS.contains(&flow) => Setting::Flow(flow),
+                _ => bail!(
+                    "{what} is {value}; the room is heated from the floor, so give its loop's \
+                     flow in l/min, between {} and {}",
+                    FLOWS.start(),
+                    FLOWS.end()
+                ),
+            },
+        };
+        if let Some((_, before)) = found.iter().find(|(known, _)| *known == room) {
+            bail!("{what}: the room is named twice, as {before} and {setting}");
+        }
+        found.push((room, setting));
+    }
+    Ok(found)
+}
+
 /// A date as the file gives it: a TOML date, `2025-01-06`, or the same in quotes.
 fn date(value: &Value, what: &str) -> Result<NaiveDate> {
     let date = match value {
@@ -361,9 +455,9 @@ fn targets(table: &toml::Table, house: &House, whose: &str) -> Result<Targets> {
     };
     for (key, value) in table {
         ensure!(
-            key != "undersupplied",
-            "{whose} holds undersupplied: write it at the top of the file, before [targets] - \
-             below a table, TOML counts it as one of the table's keys"
+            key != "undersupplied" && key != "valve",
+            "{whose} holds {key}: write it at the top of the file, before [targets] - below a \
+             table, TOML counts it as one of the table's keys"
         );
         if let Value::Table(rooms) = value {
             let Some(floor) = house.floors.iter().find(|floor| &floor.name == key) else {
@@ -438,7 +532,7 @@ mod tests {
             name = "Ground floor"
             rooms = [
               { name = "Living room", sensor = "sensor.living" },
-              { name = "Bathroom", sensor = "sensor.bath_down" },
+              { name = "Bathroom", sensor = "sensor.bath_down", heating = "underfloor" },
             ]
             [[floor]]
             name = "First floor"
@@ -628,6 +722,89 @@ mod tests {
             "[targets]\ndefault = 20\nundersupplied = [\"Bedroom\"]\n{RUN}"
         ));
         assert!(misplaced.contains("before [targets]"), "{misplaced}");
+    }
+
+    #[test]
+    fn settings_carry_over_from_run_to_run_and_say_what_changed() {
+        let runs = parse(&format!(
+            "valve = \"RA-N 10\"\n[targets]\ndefault = 20\n{RUN}\
+             settings = {{ \"Living room\" = \"N\", \"Ground floor / Bathroom\" = 1.5, Bedroom = 6 }}\n\
+             [[run]]\nfirst_day = 2025-01-13\nlast_day = 2025-01-14\n\
+             heizkurve = {{ neigung = 1.4, niveau = 0 }}\n\
+             settings = {{ Bedroom = 4.5, \"Living room\" = \"n\" }}\n\
+             [[run]]\nfirst_day = 2025-01-16\nheizkurve = {{ neigung = 1.4, niveau = 0 }}\n"
+        ))
+        .unwrap();
+        assert_eq!(runs.valve, Valve::RaN10);
+        // Living room, Bathroom downstairs, Bedroom, Bathroom upstairs.
+        let first = &runs.runs[0];
+        assert_eq!(
+            first.settings,
+            [
+                Some(Setting::Open),
+                Some(Setting::Flow(1.5)),
+                Some(Setting::Preset(6.0)),
+                None
+            ]
+        );
+        assert!(first.changed.is_empty(), "nothing before it");
+        let second = &runs.runs[1];
+        assert_eq!(second.settings[2], Some(Setting::Preset(4.5)));
+        assert_eq!(second.settings[1], Some(Setting::Flow(1.5)), "carried over");
+        // The living room was named again, at the same setting: no change.
+        assert_eq!(second.changed, [(2, Setting::Preset(6.0))]);
+        assert_eq!(runs.runs[2].settings, second.settings);
+        assert!(runs.runs[2].changed.is_empty());
+        assert_eq!(
+            parse(&format!("[targets]\ndefault = 20\n{RUN}"))
+                .unwrap()
+                .valve,
+            Valve::RaN15
+        );
+    }
+
+    #[test]
+    fn settings_suit_how_the_room_is_heated() {
+        let with = |settings: &str| {
+            error(&format!(
+                "[targets]\ndefault = 20\n{RUN}settings = {{ {settings} }}\n"
+            ))
+        };
+        let cases = [
+            ("Bedroom = 4.3", "preset from 1 to 7 in half steps"),
+            ("Bedroom = 8", "preset from 1 to 7 in half steps"),
+            ("Bedroom = \"open\"", "preset from 1 to 7 in half steps"),
+            (
+                "\"Ground floor / Bathroom\" = \"N\"",
+                "give its loop's flow in l/min",
+            ),
+            (
+                "\"Ground floor / Bathroom\" = 0",
+                "give its loop's flow in l/min",
+            ),
+            ("Attic = 3", "no room of that name"),
+            ("Bathroom = 3", "name it with its floor"),
+            (
+                "Bedroom = 4, \"First floor / Bedroom\" = 5",
+                "named twice, as 4 and 5",
+            ),
+        ];
+        for (settings, expected) in cases {
+            let message = with(settings);
+            assert!(
+                message.contains(expected),
+                "{expected:?} not in {message:?}"
+            );
+        }
+        let unknown = error(&format!("valve = \"RA-U\"\n[targets]\ndefault = 20\n{RUN}"));
+        assert!(
+            unknown.contains("RA-N 10, RA-N 15, RA-N 20, RA-N 25"),
+            "{unknown}"
+        );
+        let misplaced = error(&format!(
+            "[targets]\ndefault = 20\nvalve = \"RA-N 10\"\n{RUN}"
+        ));
+        assert!(misplaced.contains("holds valve"), "{misplaced}");
     }
 
     #[test]

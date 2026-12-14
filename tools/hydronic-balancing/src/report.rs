@@ -10,11 +10,14 @@ use ha_report::escape;
 use ha_report::layout::{CHROME_CSS, Shell, document, metadata_list, theme_stylesheet};
 use ha_rooms::rooms::{Heating, House};
 
+use crate::advice::{self, Basis, Change, Next};
 use crate::analysis::{
     COSTLY, CurveReading, MILD, MIN_OUTSIDE_SPREAD, Point, RunResult, STEADY_OUTSIDE, Settings,
     Settled, Status, Suggestion,
 };
 use crate::curve::{self, Heizkurve, format_neigung, format_niveau};
+use crate::runs::Run;
+use crate::valves::{ASSUMED_LOOP_COOLING, ASSUMED_RADIATOR_COOLING, Setting};
 
 /// Everything the page needs beyond the runs themselves.
 #[derive(Debug, Clone, PartialEq)]
@@ -365,6 +368,23 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
             ),
         ));
     }
+    if run.settings.iter().any(Option::is_some) {
+        let settings: Vec<String> = rooms
+            .iter()
+            .enumerate()
+            .filter_map(|(room, label)| {
+                let setting = run.settings[room]?;
+                let was = run
+                    .changed
+                    .iter()
+                    .find(|(changed, _)| *changed == room)
+                    .map(|(_, before)| format!(" (was {before})"))
+                    .unwrap_or_default();
+                Some(format!("{} {setting}{was}", label.name))
+            })
+            .collect();
+        facts.push((capitalised(&plural(options.valves())), settings.join(" · ")));
+    }
     html.push_str("<dl class=\"facts\">");
     for (key, value) in &facts {
         let _ = write!(
@@ -381,6 +401,7 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
             let members: Vec<usize> = (0..rooms.len()).collect();
             let view = View {
                 settled,
+                run,
                 rooms: &rooms,
                 members: &members,
                 mixed: settled.mixed,
@@ -404,6 +425,7 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
 /// A settled run, as its verdicts, chart and table see it.
 struct View<'a> {
     settled: &'a Settled,
+    run: &'a Run,
     rooms: &'a [Label<'a>],
     /// The rooms shown, by their place in the rooms file's order.
     members: &'a [usize],
@@ -436,10 +458,36 @@ impl View<'_> {
         self.settled.rooms[room].map_or(0.0, |result| result.above_reference)
     }
 
+    /// What to do with a room's valve or loop before the next run.
+    fn next(&self, room: usize) -> &Next {
+        self.settled
+            .next
+            .get(room)
+            .and_then(Option::as_ref)
+            .unwrap_or(&Next::Keep)
+    }
+
+    /// The setting a room's valve or loop should move to, where the run says.
+    fn to(&self, room: usize) -> Option<Setting> {
+        match self.next(room) {
+            Next::Set(change) => Some(change.to),
+            _ => None,
+        }
+    }
+
+    /// Whether the run says where any valve or loop was set.
+    fn has_settings(&self) -> bool {
+        self.run.settings.iter().any(Option::is_some)
+    }
+
     /// What to do with a room's valve or loop, in a few words.
     fn action(&self, room: usize) -> &'static str {
         if room == self.settled.reference {
-            "keep fully open"
+            match (self.to(room), self.run.settings[room]) {
+                (Some(_), _) => "open fully",
+                (None, Some(Setting::Preset(_))) => "as it is",
+                _ => "keep fully open",
+            }
         } else if self.settled.throttle.first() == Some(&room) {
             "throttle first"
         } else if self.settled.throttle.contains(&room) {
@@ -451,6 +499,205 @@ impl View<'_> {
         } else {
             "as it is"
         }
+    }
+}
+
+/// Where to set every valve and loop that should move for the next run, and what that is
+/// read from - for a run that says where they were set.
+fn next_settings(view: &View<'_>) -> String {
+    if !view.has_settings() {
+        return String::new();
+    }
+    let settled = view.settled;
+    let mut items = Vec::new();
+    let (mut guesses, mut measured, mut unclear) = (Vec::new(), Vec::new(), Vec::new());
+    for room in advice::order(settled) {
+        let label = view.rooms[room];
+        let name = escape(label.name);
+        let what = label.valve();
+        let from = view.run.settings[room];
+        let item = match view.next(room) {
+            Next::Keep => continue,
+            Next::Set(Change {
+                from,
+                to,
+                expected,
+                basis,
+            }) => {
+                match basis {
+                    Basis::Guess => guesses.push(room),
+                    Basis::Measured(runs) => measured.push((room, runs)),
+                    Basis::Unclear(runs) => unclear.push((room, runs)),
+                }
+                let (from, to) = match (from, to) {
+                    (Setting::Flow(from), Setting::Flow(to)) => {
+                        (format!("{from:.1}"), format!("{to:.1} l/min"))
+                    }
+                    (from, to) => (from.to_string(), to.to_string()),
+                };
+                format!(
+                    "<strong>{name}</strong>: {what} from {} to <strong>{}</strong>{}{}",
+                    escape(&from),
+                    escape(&to),
+                    if to == "N" { ", fully open" } else { "" },
+                    if expected.abs() >= 0.05 {
+                        format!(
+                            " - about {} {}",
+                            escape(&format_spread(expected.abs())),
+                            if *expected < 0.0 { "cooler" } else { "warmer" }
+                        )
+                    } else {
+                        String::new()
+                    },
+                ) + if label.heating == Heating::Underfloor && *expected > 0.0 {
+                    ", if the loop gets that far"
+                } else {
+                    ""
+                }
+            }
+            Next::AtLimit => {
+                let warmer = view.above(room) < 0.0;
+                let end = match (from, warmer) {
+                    (Some(Setting::Flow(flow)), true) => {
+                        format!("its loop is at {flow:.1} l/min, as far as this report goes")
+                    }
+                    (Some(Setting::Flow(_)), false) => "its loop is at its lowest flow".to_string(),
+                    (_, true) => "its valve is fully open already, at N".to_string(),
+                    (_, false) => {
+                        "its valve is at its lowest presetting already, 1: a radiator this much \
+                         too big for its room is held back by its thermostat head once the \
+                         balancing is done"
+                            .to_string()
+                    }
+                };
+                format!(
+                    "<strong>{name}</strong>: {} - {end}",
+                    if warmer { "short" } else { "too warm" }
+                )
+            }
+            Next::Unknown => format!(
+                "<strong>{name}</strong>: {} - no run says where its {what} is set; add it to \
+                 the run's settings",
+                view.action(room)
+            ),
+        };
+        items.push(item);
+    }
+    if items.is_empty() {
+        return String::new();
+    }
+    let mut html = String::from("<div class=\"next\"><h4>Set for the next run</h4><ul>");
+    for item in &items {
+        let _ = write!(html, "<li>{item}</li>");
+    }
+    html.push_str("</ul>");
+    let names = |rooms: &[usize]| -> String {
+        let names: Vec<String> = rooms
+            .iter()
+            .map(|room| view.rooms[*room].name.to_string())
+            .collect();
+        escape(&joined(&names))
+    };
+    if !measured.is_empty() {
+        // Rooms read from the same runs together.
+        let mut groups: Vec<(&Vec<usize>, Vec<usize>)> = Vec::new();
+        for (room, runs) in &measured {
+            match groups.iter_mut().find(|(known, _)| known == runs) {
+                Some((_, rooms)) => rooms.push(*room),
+                None => groups.push((runs, vec![*room])),
+            }
+        }
+        let read: Vec<String> = groups
+            .iter()
+            .map(|(runs, rooms)| {
+                let names: Vec<String> = rooms
+                    .iter()
+                    .map(|room| view.rooms[*room].name.to_string())
+                    .collect();
+                format!("{} from {}", joined(&names), runs_in_words(runs))
+            })
+            .collect();
+        let _ = write!(
+            html,
+            "<p class=\"note\">Read from how each room settled at its settings so far, against \
+             {}: {}.</p>",
+            escape(view.rooms[settled.reference].name),
+            escape(&joined(&read))
+        );
+    }
+    for (room, runs) in &unclear {
+        let _ = write!(
+            html,
+            "<p class=\"caution\">{} settled in {} as no {} moves a room - too little, too far \
+             or the wrong way - so its suggestion is a first guess again. Was its setting really \
+             changed, and is it written down as it is?</p>",
+            escape(view.rooms[*room].name),
+            escape(&runs_in_words(runs)),
+            view.rooms[*room].valve()
+        );
+    }
+    if !guesses.is_empty() {
+        let one = guesses.len() == 1;
+        let heated = |heating: Heating| {
+            guesses
+                .iter()
+                .any(|room| view.rooms[*room].heating == heating)
+        };
+        let (radiators, floors) = (heated(Heating::Radiator), heated(Heating::Underfloor));
+        let radiator = format!(
+            "a radiator's water cooling by {} of the supply's excess over the room with its valve \
+             at N",
+            percent(ASSUMED_RADIATOR_COOLING)
+        );
+        let floor = format!("a floor's by {} at 1 l/min", percent(ASSUMED_LOOP_COOLING));
+        let _ = write!(
+            html,
+            "<p class=\"note\">{} {}: until a {} has run at two settings, how \
+             strongly it moves its room is not known. It is taken to act strongly - {} - so a \
+             step falls short rather than overshooting. The next run shows how far the room \
+             moved, and the suggestion after it is read from that.</p>",
+            names(&guesses),
+            if one {
+                "is a first guess"
+            } else {
+                "are first guesses"
+            },
+            match (radiators, floors) {
+                (true, true) => "valve or loop",
+                (false, true) => "loop",
+                _ => "valve",
+            },
+            match (radiators, floors) {
+                (true, true) => format!("{radiator}, {floor}"),
+                (false, true) => floor.replacen("a floor's", "a floor's water cooling", 1),
+                _ => radiator,
+            }
+        );
+    }
+    html.push_str("</div>");
+    html
+}
+
+/// `run 2`, `runs 1 and 2`.
+fn runs_in_words(runs: &[usize]) -> String {
+    let numbers: Vec<String> = runs.iter().map(usize::to_string).collect();
+    format!(
+        "{} {}",
+        if runs.len() == 1 { "run" } else { "runs" },
+        joined(&numbers)
+    )
+}
+
+/// `25%`.
+fn percent(share: f64) -> String {
+    format!("{:.0}%", share * 100.0)
+}
+
+/// `valves`, `loops`, `valves and loops`.
+fn plural(valves: &str) -> String {
+    match valves {
+        "valve and loop" => "valves and loops".to_string(),
+        other => format!("{other}s"),
     }
 }
 
@@ -579,12 +826,40 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
                 joined(&opened)
             );
         }
-        let _ = write!(
-            html,
-            "<p>{name}, {phrase}, keeps its {} fully open - open it again if it was \
-             throttled.</p>",
-            reference.valve()
-        );
+        match (
+            view.to(reading.reference),
+            view.run.settings[reading.reference],
+        ) {
+            (Some(to), Some(from)) => {
+                let _ = write!(
+                    html,
+                    "<p>{name}, {phrase}, gets its {} fully open again: from {} to {to}.</p>",
+                    reference.valve(),
+                    escape(&from.to_string())
+                );
+            }
+            (None, Some(Setting::Preset(presetting))) => {
+                let _ = write!(
+                    html,
+                    "<p>{name}, {phrase}, has its valve at {}.</p>",
+                    escape(&Setting::Preset(presetting).to_string())
+                );
+            }
+            (None, Some(Setting::Open)) => {
+                let _ = write!(
+                    html,
+                    "<p>{name}, {phrase}, keeps its valve fully open, at N.</p>"
+                );
+            }
+            _ => {
+                let _ = write!(
+                    html,
+                    "<p>{name}, {phrase}, keeps its {} fully open - open it again if it was \
+                     throttled.</p>",
+                    reference.valve()
+                );
+            }
+        }
     }
     // The rooms listed as undersupplied: short of their targets, or keeping up after all.
     if !reading.short.is_empty() {
@@ -645,10 +920,15 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
             html,
             "<p class=\"note\">A mild run, at {}. The spread between the rooms shifts with the \
              weather, and the valves have to suit the cold, when every room needs all its \
-             heating and no thermostat can make up for a valve: throttle by a run below {}. A \
+             heating and no thermostat can make up for a valve: throttle by a run below {}{}. A \
              mild run is worth most for the slope of the heating curve.</p>",
             escape(&format_celsius(view.settled.outside)),
-            escape(&format_celsius(MILD))
+            escape(&format_celsius(MILD)),
+            if view.has_settings() {
+                ", so this one suggests no new settings"
+            } else {
+                ""
+            }
         );
     }
     if let Some(below) = reading.far_below {
@@ -670,6 +950,7 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
             escape(&format_spread(below))
         );
     }
+    html.push_str(&next_settings(view));
     html.push_str("</div>");
 
     // The level: what the heating curve is for.
@@ -762,7 +1043,7 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
         }
     }
     html.push_str("</div></div>");
-    if !change.fits && !reading.balanced() {
+    if !change.fits && !reading.balanced() && reading.outside <= MILD {
         let _ = write!(
             html,
             "<p class=\"note\">Both at once is fine: the curve moves every room alike, a {} only \
@@ -1021,6 +1302,7 @@ fn deviation_chart(view: &View<'_>, tolerance: f64) -> String {
         );
         let above = view.above(*room);
         let verdict = match view.action(*room) {
+            "open fully" => format!("{}: open its {} fully", view.phrase(), label.valve()),
             "keep fully open" => {
                 format!("{}: keep its {} fully open", view.phrase(), label.valve())
             }
@@ -1057,12 +1339,15 @@ fn deviation_chart(view: &View<'_>, tolerance: f64) -> String {
             "<g class=\"slot\">{marks}<text class=\"readout\" x=\"{LABEL_WIDTH:.1}\" \
              y=\"{READOUT_BASELINE:.1}\">{}</text></g>",
             escape(&format!(
-                "{} / {}: {} against {} - {}, {verdict}",
+                "{} / {}: {} against {} - {}, {verdict}{}",
                 label.floor,
                 label.name,
                 format_celsius(*temperature),
                 format_celsius(*temperature - deviation),
-                format_kelvin(*deviation)
+                format_kelvin(*deviation),
+                view.to(*room)
+                    .map(|to| format!(", to {to}"))
+                    .unwrap_or_default()
             ))
         );
     }
@@ -1094,17 +1379,34 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
         .members
         .iter()
         .any(|room| view.rooms[*room].heating == Heating::Underfloor);
+    let settings = view.has_settings();
     let mut html = format!(
         "<div class=\"table-scroll\"><table><caption>Every room's mean over the settled days. \
          From {0} is how far above {0}, {1}, it settled, both against their targets: what its \
-         {2} is for.</caption><thead><tr><th scope=\"col\">Room</th><th scope=\"col\">Settled \
-         at</th><th scope=\"col\">Target</th><th scope=\"col\">Against target</th>\
-         <th scope=\"col\">From {0}</th><th scope=\"col\" class=\"text\">{3}</th></tr></thead>\
-         <tbody>",
+         {2} is for.{4}</caption><thead><tr><th scope=\"col\">Room</th><th scope=\"col\">\
+         Settled at</th><th scope=\"col\">Target</th><th scope=\"col\">Against target</th>\
+         <th scope=\"col\">From {0}</th>{5}<th scope=\"col\" class=\"text\">{3}</th></tr>\
+         </thead><tbody>",
         escape(view.reference().name),
         view.phrase(),
         if floors { "valve or loop" } else { "valve" },
-        if floors { "Valve or loop" } else { "Valve" }
+        if settings {
+            "Next run"
+        } else if floors {
+            "Valve or loop"
+        } else {
+            "Valve"
+        },
+        if settings {
+            " Set is where it was set for the run, a floor loop in l/min."
+        } else {
+            ""
+        },
+        if settings {
+            "<th scope=\"col\">Set</th>"
+        } else {
+            ""
+        }
     );
     for room in view.members {
         let label = view.rooms[*room];
@@ -1117,36 +1419,62 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
         match view.settled.rooms[*room] {
             Some(result) => {
                 let action = view.action(*room);
+                let next = match (view.next(*room), view.to(*room)) {
+                    (_, Some(to)) => format!("{action} → {to}"),
+                    (Next::AtLimit, None) => format!("{action}: as far as it goes"),
+                    _ => action.to_string(),
+                };
                 let _ = write!(
                     html,
-                    "<td>{}</td><td>{}</td><td>{}</td><td>{}</td><td class=\"text{}\">{action}</td>\
+                    "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>{}<td class=\"text{}\">{}</td>\
                      </tr>",
                     escape(&table_celsius(result.temperature)),
                     escape(&table_celsius(targets[*room])),
                     escape(&format_kelvin(result.deviation)),
                     escape(&format_from_reference(result.above_reference)),
+                    if settings {
+                        format!("<td>{}</td>", escape(&setting_cell(view.run, *room)))
+                    } else {
+                        String::new()
+                    },
                     if action.starts_with("throttle")
-                        || action == "open further"
+                        || action.starts_with("open")
                         || action.starts_with("short")
                     {
                         " act"
                     } else {
                         ""
-                    }
+                    },
+                    escape(&next)
                 );
             }
             None => {
                 let _ = write!(
                     html,
-                    "<td>-</td><td>{}</td><td>-</td><td>-</td><td class=\"text\">not recorded</td>\
-                     </tr>",
-                    escape(&table_celsius(targets[*room]))
+                    "<td>-</td><td>{}</td><td>-</td><td>-</td>{}<td class=\"text\">not recorded\
+                     </td></tr>",
+                    escape(&table_celsius(targets[*room])),
+                    if settings {
+                        format!("<td>{}</td>", escape(&setting_cell(view.run, *room)))
+                    } else {
+                        String::new()
+                    }
                 );
             }
         }
     }
     html.push_str("</tbody></table></div>");
     html
+}
+
+/// Where a room's valve or loop was set in a run, its flow without the unit the column
+/// gives: `4`, `N`, `1.5`, `-` for not known.
+fn setting_cell(run: &Run, room: usize) -> String {
+    match run.settings[room] {
+        Some(Setting::Flow(flow)) => format!("{flow:.1}"),
+        Some(setting) => setting.to_string(),
+        None => "-".to_string(),
+    }
 }
 
 /// Every day of the run: the outside's mean and every room's against its target, the days
@@ -1862,14 +2190,15 @@ fn checklist(options: &ReportOptions) -> String {
          something about the valves and the heating curve if nothing else moves the rooms. For \
          every run, from its first day to its last:</p><ol>\
          <li><strong>Every valve open.</strong> Thermostat heads off, or turned to their highest \
-         setting; smart thermostats set to their maximum so they never close. The valve inserts \
-         or return valves stay where this run tests them - fully open on the first run.",
+         setting; smart thermostats set to their maximum so they never close. The valves' \
+         presettings stay where the runs file records them - fully open, at N, on the first \
+         run.",
     );
     if floors {
         html.push_str(
             " <strong>Every floor loop open</strong> too: the actuators on the manifold taken \
              off or powered open, every room thermostat of the floor heating at its highest, \
-             and every loop's flow meter where this run tests it.",
+             and every loop's flow meter where the runs file records it.",
         );
     }
     html.push_str(
@@ -1902,9 +2231,9 @@ fn checklist(options: &ReportOptions) -> String {
         in_words(agree)
     );
     html.push_str(
-        "<li><strong>One change between runs, written down.</strong> The runs file keeps every \
-         run's days, Heizkurve and targets, and in its comment what was changed - which valve \
-         or loop, from what to what.</li></ol>",
+        "<li><strong>Every change between runs written down.</strong> The runs file keeps every \
+         run's days, Heizkurve and targets, where every valve and loop was set, and in its \
+         comment anything else that changed.</li></ol>",
     );
     if options.mixed() {
         let names: Vec<String> = options
@@ -2118,6 +2447,11 @@ const BALANCING_CSS: &str = "
 .verdict h3 { margin: 0 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--ink-secondary); }
 .verdict h3 .figure { margin-left: 0.35rem; color: var(--ink); font-variant-numeric: tabular-nums; }
 .verdict.waiting { margin-bottom: 0.5rem; }
+.next { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
+.next h4 { margin: 0 0 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--ink-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+.next ul { margin: 0 0 0.5rem; padding-left: 1.1rem; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
+.next li { margin: 0 0 0.2rem; }
+.next li strong { color: var(--ink); }
 .key { list-style: none; margin: 0.6rem 0 0.25rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; font-size: 0.8rem; color: var(--ink-secondary); }
 .key li { display: flex; align-items: center; gap: 0.4rem; }
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }

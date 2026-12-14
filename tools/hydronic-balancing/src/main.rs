@@ -21,8 +21,9 @@ use ha_rooms::offset::{Finding, finding_lines};
 use ha_rooms::read::{read_room_thermometer, read_thermometer};
 use ha_rooms::rooms::House;
 
+use hydronic_balancing::advice::{self, Next};
 use hydronic_balancing::analysis::{
-    COSTLY, CurveReading, RunResult, Settings, Status, Suggestion, analyse, read_curve,
+    COSTLY, CurveReading, MILD, RunResult, Settings, Status, Suggestion, analyse, read_curve,
 };
 use hydronic_balancing::cli::Args;
 use hydronic_balancing::curve::{format_neigung, format_niveau, round_niveau};
@@ -31,6 +32,7 @@ use hydronic_balancing::report::{
     missing, page,
 };
 use hydronic_balancing::runs::{Run, Runs};
+use hydronic_balancing::valves;
 
 fn main() {
     match run() {
@@ -79,7 +81,7 @@ fn run() -> Result<Outcome> {
     let rooms_path = args.rooms.as_deref().expect("clap requires --rooms");
     let runs_path = args.runs.as_deref().expect("clap requires --runs");
     let house = House::read(rooms_path)?;
-    let mut runs = Runs::read(runs_path, &house)?.runs;
+    let Runs { mut runs, valve } = Runs::read(runs_path, &house)?;
 
     // Only the runs' days are read, within --from and --to if given; a run wholly
     // outside them is left out.
@@ -210,7 +212,7 @@ fn run() -> Result<Outcome> {
             .and_then(|to| day_to_date(local_day(to - 1, tz))),
     };
     let heating: Vec<_> = house.rooms().map(|(_, room)| room.heating).collect();
-    let results = analyse(&runs, &heating, &outside.days, &rooms_days, settings);
+    let results = analyse(&runs, &heating, valve, &outside.days, &rooms_days, settings);
     let curve = read_curve(&results);
     let options = ReportOptions {
         outside_entity: args.outside_entity().to_string(),
@@ -444,9 +446,37 @@ fn run_line(result: &RunResult, rooms: &[&str], settings: Settings) -> String {
             )
         })
         .unwrap_or_default();
+    let mut next = Vec::new();
+    for room in advice::order(settled) {
+        match &settled.next[room] {
+            Some(Next::Set(change)) => next.push(format!(
+                "{} {}",
+                rooms[room],
+                valves::change(change.from, change.to)
+            )),
+            Some(Next::AtLimit) => next.push(format!("{} as far as it goes", rooms[room])),
+            Some(Next::Unknown) if run.settings.iter().any(Option::is_some) => {
+                next.push(format!("{} (setting not given)", rooms[room]));
+            }
+            _ => {}
+        }
+    }
+    let next = if !next.is_empty() {
+        format!("\n  set for the next run: {}", joined(&next))
+    } else if settled.outside > MILD
+        && !settled.balanced()
+        && run.settings.iter().any(Option::is_some)
+    {
+        format!(
+            "\n  a mild run: set the valves by a run below {}",
+            format_celsius(MILD)
+        )
+    } else {
+        String::new()
+    };
     format!(
         "{head}: settled over {} days at {} outside - spread {}: {spread}; {} {} at {}{cost}: \
-         {curve}",
+         {curve}{next}",
         settled.days,
         format_celsius(settled.outside),
         format_spread(settled.spread),
