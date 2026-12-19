@@ -77,6 +77,10 @@ The rooms are far too many pairs for the command line, so they live in a TOML fi
 every floor, the rooms on it, and each room's thermometers. `--rooms` is optional - without
 it the report covers the outside alone.
 
+Home Assistant knows most of it already: [`rooms-from-ha`](../rooms-from-ha/README.md)
+writes the file from its floors, the areas on them, the thermometers in each and a Number
+helper with every room's floor area, so it need not be typed out by hand.
+
 ```toml
 [[floor]]
 name = "Ground floor"

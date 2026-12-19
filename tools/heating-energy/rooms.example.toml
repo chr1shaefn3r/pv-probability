@@ -1,5 +1,6 @@
 # The house heating-energy reports on: every floor, the rooms on it, and each room's
-# thermometer. This one matches the demo database:
+# thermometer. rooms-from-ha writes one from Home Assistant's floors and areas; this one
+# matches the demo database, and is what rooms-from-ha writes from the demo's registries:
 #
 #   cargo run --release -p ha-testdb --example demo_database -- demo.db 730 dense
 #   cargo run --release -p heating-energy -- --db demo.db \

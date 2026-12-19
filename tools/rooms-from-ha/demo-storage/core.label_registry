@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "minor_version": 2,
+  "key": "core.label_registry",
+  "data": {
+    "labels": [
+      {
+        "color": "orange",
+        "description": null,
+        "icon": "mdi:heating-coil",
+        "label_id": "underfloor_heating",
+        "name": "Underfloor heating",
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "modified_at": "2025-10-04T09:12:00.000000+00:00"
+      },
+      {
+        "color": "grey",
+        "description": null,
+        "icon": "mdi:battery",
+        "label_id": "battery",
+        "name": "Battery",
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "modified_at": "2025-10-04T09:12:00.000000+00:00"
+      }
+    ]
+  }
+}
