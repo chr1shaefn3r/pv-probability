@@ -56,6 +56,9 @@
 //!
 //! Floors and rooms keep the order the file gives them, which is the order the report
 //! shows them in.
+//!
+//! [`House::to_toml`] writes a house back out in the same shape, for the tool that makes
+//! the file from what Home Assistant already knows about the rooms.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -314,6 +317,94 @@ impl House {
                 .map(move |sensor| (floor, room, sensor.as_str()))
         })
     }
+
+    /// The house as a rooms file, written the way the README writes one: a room per line,
+    /// `sensor` for one thermometer and `sensors` for several, and only what differs from
+    /// the defaults. [`House::parse`] reads it back as the same house.
+    pub fn to_toml(&self) -> String {
+        let mut text = String::new();
+        if self.heated_area.is_some() || self.total_area.is_some() {
+            text.push_str("[house]\n");
+            for (key, area) in [
+                ("heated_area", self.heated_area),
+                ("total_area", self.total_area),
+            ] {
+                if let Some(area) = area {
+                    text.push_str(&format!("{key} = {}\n", toml_number(area)));
+                }
+            }
+            text.push('\n');
+        }
+        for (index, floor) in self.floors.iter().enumerate() {
+            if index > 0 {
+                text.push('\n');
+            }
+            text.push_str(&format!(
+                "[[floor]]\nname = {}\nrooms = [\n",
+                toml_string(&floor.name)
+            ));
+            for room in &floor.rooms {
+                let mut fields = vec![format!("name = {}", toml_string(&room.name))];
+                match room.sensors.as_slice() {
+                    [sensor] => fields.push(format!("sensor = {}", toml_string(sensor))),
+                    sensors => fields.push(format!(
+                        "sensors = [{}]",
+                        sensors
+                            .iter()
+                            .map(|sensor| toml_string(sensor))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )),
+                }
+                if let Some(area) = room.area {
+                    fields.push(format!("area = {}", toml_number(area)));
+                }
+                if room.heating != Heating::default() {
+                    fields.push(format!("heating = {}", toml_string(room.heating.name())));
+                }
+                text.push_str(&format!("  {{ {} }},\n", fields.join(", ")));
+            }
+            text.push_str("]\n");
+        }
+        text
+    }
+}
+
+/// A TOML basic string: quoted, with quotes, backslashes and control characters escaped.
+fn toml_string(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\t' => quoted.push_str("\\t"),
+            '\r' => quoted.push_str("\\r"),
+            character if character.is_control() => {
+                quoted.push_str(&format!("\\u{:04X}", u32::from(character)))
+            }
+            character => quoted.push(character),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// A floor area as TOML writes it: `32` for a whole number, `32.5` otherwise.
+fn toml_number(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        // Display never writes an exponent; a whole number this large still needs a point
+        // to stay a float rather than overflow an integer.
+        let text = format!("{value}");
+        if text.contains('.') {
+            text
+        } else {
+            format!("{text}.0")
+        }
+    }
 }
 
 #[cfg(test)]
@@ -567,6 +658,63 @@ mod tests {
                 .contains("s.y is the thermometer of both \"A / X\" and \"A / Y\""),
             "{}",
             room(", sensors = [\"s.x\", \"s.y\"]")
+        );
+    }
+
+    #[test]
+    fn a_house_written_out_reads_back_the_same() {
+        let houses = [
+            EXAMPLE.to_string(),
+            r#"
+            [house]
+            heated_area = 95.25
+            total_area = 120
+
+            [[floor]]
+            name = "Erdgeschoss \"EG\" \\ Küche"
+            rooms = [
+              { name = "Wohn\tzimmer", sensors = ["sensor.a", "sensor.b"], area = 32.5 },
+              { name = "Bad", sensor = "sensor.c", heating = "underfloor" },
+              { name = "Flur", sensor = "sensor.d", area = 1e16 },
+            ]
+            "#
+            .to_string(),
+        ];
+        for text in houses {
+            let house = House::parse(&text).unwrap();
+            let written = house.to_toml();
+            assert_eq!(House::parse(&written).unwrap(), house, "{written}");
+        }
+    }
+
+    #[test]
+    fn a_written_house_looks_like_the_readme() {
+        let house = House::parse(
+            r#"
+            [house]
+            total_area = 120
+            [[floor]]
+            name = "Ground floor"
+            rooms = [
+              { name = "Living room", sensors = ["sensor.a", "sensor.b"], area = 32.0 },
+              { name = "Kitchen", sensor = "sensor.c", area = 14.5, heating = "underfloor" },
+            ]
+            [[floor]]
+            name = "First floor"
+            rooms = [{ name = "Bedroom", sensor = "sensor.d", heating = "radiator" }]
+            "#,
+        )
+        .unwrap();
+        assert_eq!(
+            house.to_toml(),
+            "[house]\ntotal_area = 120\n\n\
+             [[floor]]\nname = \"Ground floor\"\nrooms = [\n  \
+             { name = \"Living room\", sensors = [\"sensor.a\", \"sensor.b\"], area = 32 },\n  \
+             { name = \"Kitchen\", sensor = \"sensor.c\", area = 14.5, heating = \"underfloor\" },\n\
+             ]\n\n\
+             [[floor]]\nname = \"First floor\"\nrooms = [\n  \
+             { name = \"Bedroom\", sensor = \"sensor.d\" },\n\
+             ]\n"
         );
     }
 
