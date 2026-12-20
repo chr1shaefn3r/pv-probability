@@ -26,7 +26,8 @@ only reads copies - nothing is sent anywhere, and Home Assistant is never contac
 
 Home Assistant keeps its registries as JSON files in `/config/.storage`. Copy the ones the
 tool reads into a folder of their own, beside the [copy of the
-database](../../README.md#getting-the-database):
+database](../../README.md#getting-the-database) - with `scp`, or [without
+it](#without-scp):
 
 ```sh
 mkdir ha-storage
@@ -75,6 +76,40 @@ cargo run --release -p rooms-from-ha -- --storage tools/rooms-from-ha/demo-stora
 cargo run --release -p heating-energy -- --db demo.db \
   --outside-entity sensor.outdoor_temperature --rooms rooms.toml
 ```
+
+### Without scp
+
+The File editor app sees the same folder as `/homeassistant`, but hides `.storage` in it:
+its `ignore_pattern` option lists it by default, beside `__pycache__`, `.cloud` and `deps`.
+To download the registries with it:
+
+1. Settings → Apps → File editor → Configuration: take `.storage` out of `ignore_pattern`,
+   save, and restart the app.
+2. In the File editor, open `/homeassistant/.storage` and download each of the six files
+   from its menu in the file browser.
+3. Put `.storage` back into `ignore_pattern`.
+
+Only download them: Home Assistant rewrites these files as it runs, and one edited and
+saved beside it can break its registries. And leave `core.config_entries` closed while the
+folder shows.
+
+With the Terminal app, copy them into a folder the File editor shows anyway instead,
+download them from there, and delete the folder afterwards - no setting to change:
+
+```sh
+mkdir -p /homeassistant/rooms-export
+cp /homeassistant/.storage/core.*_registry /homeassistant/.storage/core.restore_state \
+  /homeassistant/rooms-export/
+```
+
+(`/config` rather than `/homeassistant` where the terminal has no `/homeassistant`.)
+
+The Samba share app shows `.storage` in its `config` share, as a hidden folder: show hidden
+files to see it - Cmd+Shift+. in the macOS Finder.
+
+However they are copied, the files need their names exactly as Home Assistant gives them,
+with no extension: a browser that saves `core.area_registry.txt` needs it renamed, as the
+tool looks for each file by its name.
 
 ## Floors and rooms
 
