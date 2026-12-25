@@ -33,10 +33,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   global pool, which `--threads` caps. No async and no hand-made threads: the work is bound by
   the CPU, not by waiting. The report is the same, byte for byte, on any number of threads.
 - **One thing has one name wherever it is read**: READMEs, options and `--help`, console,
-  HTML reports, config files - and just as much in code comments and commit messages.
+  HTML reports, config files - and just as much in the code itself: identifiers, tests, CSS
+  classes, comments, and commit messages. A battery's size is `size_kwh`, not `capacity_kwh`.
   [NAMING.md](NAMING.md) is the dictionary; look names up there before writing any, and add
-  what is new. Tests search the texts and every Rust comment for its "Not" words and compare
-  every README's option table with `--help`.
+  what is new. Tests search the texts, every Rust identifier and every comment for its "Not"
+  words and compare every README's option table with `--help`. Mind that a field of the clap
+  arguments or of a TOML file is an option or a config key: renaming it is a breaking change.
 - **The documentation is part of the change.** A new option, section or tool updates the
   tool's `README.md` and the root `README.md` in the same commit. A new config file comes
   with a complete `*.example.toml` that matches the demo database.

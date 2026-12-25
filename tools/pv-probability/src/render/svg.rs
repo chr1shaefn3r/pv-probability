@@ -29,7 +29,7 @@ const MARGIN_BOTTOM: f64 = 54.0;
 const PLOT_WIDTH: f64 = CELL_WIDTH * HOURS_PER_DAY as f64;
 /// Space between the plot's baseline and the coverage strip. Wide enough that the strip's
 /// label clears the bottom tick of the watt axis.
-const STRIP_GAP: f64 = 11.0;
+const STRIP_SPACING: f64 = 11.0;
 /// Height of the coverage strip under the hour axis.
 const STRIP_HEIGHT: f64 = 7.0;
 
@@ -256,7 +256,7 @@ pub fn facet_svg(facet: &Facet, buckets: &BucketSpec, options: &SvgOptions) -> S
 
 /// Top edge of the coverage strip, in user units.
 fn strip_top() -> f64 {
-    MARGIN_TOP + PLOT_HEIGHT + STRIP_GAP
+    MARGIN_TOP + PLOT_HEIGHT + STRIP_SPACING
 }
 
 /// The row under the hour axis showing how many days back each hour.

@@ -260,7 +260,7 @@ fn coverage_line(coverage: &Coverage, tz: Tz) -> String {
         coverage.span_days,
         coverage.observed_days,
         coverage.full_days,
-        coverage.gaps.len(),
+        coverage.outages.len(),
         coverage.outage_threshold_seconds / 3_600
     )
 }

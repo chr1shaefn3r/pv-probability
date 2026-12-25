@@ -9,7 +9,7 @@
 use std::fmt::Write as _;
 
 use chrono_tz::Tz;
-use ha_recorder::coverage::{Coverage, Gap};
+use ha_recorder::coverage::{Coverage, Outage};
 use ha_recorder::model::Grouping;
 
 use crate::{escape, format_duration, format_percent};
@@ -160,7 +160,7 @@ pub fn coverage_section(
     );
 
     let threshold = format_duration(coverage.outage_threshold_seconds as f64);
-    if coverage.gaps.is_empty() {
+    if coverage.outages.is_empty() {
         let _ = write!(
             html,
             "<p>No outage longer than {} interrupts it.</p>",
@@ -168,16 +168,16 @@ pub fn coverage_section(
         );
     } else {
         let longest = coverage
-            .longest_gap()
-            .expect("a non-empty gap list has a longest");
+            .longest_outage()
+            .expect("a non-empty list of outages has a longest");
         let _ = write!(
             html,
             "<p>{} outage{} longer than {} ({} missing in total). The longest ran {}.</p>",
-            coverage.gaps.len(),
-            if coverage.gaps.len() == 1 { "" } else { "s" },
+            coverage.outages.len(),
+            if coverage.outages.len() == 1 { "" } else { "s" },
             escape(&threshold),
             escape(&format_duration(coverage.missing_seconds() as f64)),
-            escape(&describe_gap(longest, tz))
+            escape(&describe_outage(longest, tz))
         );
     }
 
@@ -219,7 +219,7 @@ pub fn coverage_section(
 }
 
 /// "3 d 4 h from 2025-07-03 to 2025-07-06".
-fn describe_gap(gap: &Gap, tz: Tz) -> String {
+fn describe_outage(outage: &Outage, tz: Tz) -> String {
     let format = |ts: i64| {
         chrono::DateTime::from_timestamp(ts, 0)
             .map(|utc| utc.with_timezone(&tz).format("%Y-%m-%d %H:%M").to_string())
@@ -227,9 +227,9 @@ fn describe_gap(gap: &Gap, tz: Tz) -> String {
     };
     format!(
         "{} from {} to {}",
-        format_duration(gap.seconds() as f64),
-        format(gap.start_ts),
-        format(gap.end_ts)
+        format_duration(outage.seconds() as f64),
+        format(outage.start_ts),
+        format(outage.end_ts)
     )
 }
 

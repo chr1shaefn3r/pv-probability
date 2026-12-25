@@ -107,9 +107,9 @@ impl Consumption {
     fn balance(import: &SensorHours, export: &SensorHours, solar: &SensorHours) -> Self {
         let awake = awake_hours(solar);
         let mut consumption = Self::default();
-        for (hour, bought) in import {
-            let (Some(bought), Some(fed_in)) = (
-                bought.watt_hours(),
+        for (hour, imported) in import {
+            let (Some(imported), Some(exported)) = (
+                imported.watt_hours(),
                 export.get(hour).and_then(|covered| covered.watt_hours()),
             ) else {
                 continue;
@@ -120,7 +120,7 @@ impl Consumption {
             let Some(made) = made.or_else(|| made_asleep(*hour, covered, &awake)) else {
                 continue;
             };
-            let used = bought + made - fed_in;
+            let used = imported + made - exported;
             if used < 0.0 && asleep {
                 // Something fed the grid while the inverter was silent, so it was not
                 // asleep but unrecorded.

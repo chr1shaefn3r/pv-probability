@@ -311,12 +311,15 @@ fn response(
     // The response whose shares match the balances best, by least squares on their logs:
     // the room's own radiator and walls are a constant factor that drops out.
     let misfit = |response: Response| {
-        let gaps: Vec<f64> = points
+        let residuals: Vec<f64> = points
             .iter()
             .map(|(_, setting, balance)| balance - response.share(*setting, valve).ln())
             .collect();
-        let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
-        gaps.iter().map(|gap| (gap - mean).powi(2)).sum::<f64>()
+        let mean = residuals.iter().sum::<f64>() / residuals.len() as f64;
+        residuals
+            .iter()
+            .map(|residual| (residual - mean).powi(2))
+            .sum::<f64>()
     };
     const STEPS: usize = 400;
     let (low, high) = (

@@ -234,7 +234,7 @@ crates/
   ha-rooms/      the house the heating tools share: the rooms file, every room's daily
                  means, and a thermostat's offset taken back out of its readings
   ha-testdb/     synthetic recorder databases for the tests (dev-only) and the demo, and
-                 the check that every text keeps to the names in NAMING.md
+                 the check that texts and code keep to the names in NAMING.md
 tools/
   pv-probability/                   the heatmap tool
   energy-storage-payback-period/    the battery payback tool

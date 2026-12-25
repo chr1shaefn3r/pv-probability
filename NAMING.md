@@ -1,15 +1,17 @@
 # Naming
 
 One thing has one name wherever it is read: the READMEs, the options and their `--help`, the
-console, the HTML reports and the config files - and the comments in the code, so that who
-changes a text finds the same name beside it. Look a name up here before writing it. Something new gets its row in the same commit, and a name that changes, changes
-everywhere at once.
+console, the HTML reports and the config files - and in the code, its identifiers and its
+comments, so that who changes a text finds the same name beside it. Look a name up here
+before writing it. Something new gets its row in the same commit, and a name that changes,
+changes everywhere at once.
 
-Tests hold the tools to this file: they search every README, `--help`, demo report and Rust
-comment for the words in the "Not" column, and compare the option tables with `--help`
-(`crates/ha-testdb/src/names.rs`). So a word goes into that column only if it is wrong
-wherever it stands; `-` means there is none. What a comment has in backticks is code and is
-left out.
+Tests hold the tools to this file: they search every README, `--help`, demo report, Rust
+identifier and comment for the words in the "Not" column, and compare the option tables with
+`--help` (`crates/ha-testdb/src/names.rs`). `longest_gap` and `LongestGap` are read as "longest
+gap". So a word goes into that column only if it is wrong wherever it stands; `-` means there
+is none. Names that other crates chose, such as chrono's `TimeZone`, are listed there as
+exceptions.
 
 ## Rules
 

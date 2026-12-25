@@ -964,7 +964,7 @@ mod tests {
     }
 
     #[test]
-    fn a_seasonal_span_with_a_gap_in_it_says_so() {
+    fn a_seasonal_span_with_an_hour_that_falls_short_says_so() {
         let buckets = BucketSpec::new(500.0, 2_000.0).unwrap();
         let samples: Vec<Sample> = (0..3)
             .flat_map(|day| {

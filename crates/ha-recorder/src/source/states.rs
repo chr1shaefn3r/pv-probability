@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn caps_long_gaps_so_outages_are_not_counted_as_production() {
+    fn caps_readings_at_the_max_gap_so_outages_are_not_counted_as_production() {
         // Four hours between readings, but the sensor only vouches for 15 minutes.
         let readings = vec![(0, Some(4_000.0)), (14_400, Some(10.0))];
         let samples = samples_from_readings(&readings, 900);
@@ -347,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_gap_leaves_no_observation_time_at_all() {
+    fn a_max_gap_of_zero_leaves_no_observation_time_at_all() {
         // Nothing is ever in effect for longer than the max gap, so nothing is observed.
         // The command line rejects this, but the function must not panic on it.
         let readings = vec![(0, Some(100.0)), (600, Some(200.0))];

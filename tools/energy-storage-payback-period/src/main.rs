@@ -199,7 +199,7 @@ fn report(
         Some(best) => {
             println!(
                 "best payback: {} kWh for {} saves {} a year - paid off in {}",
-                trim(best.capacity_kwh),
+                trim(best.size_kwh),
                 format_money(best.investment, currency),
                 format_money(best.annual_savings, currency),
                 format_years(best.payback_years)
@@ -251,8 +251,8 @@ fn report(
     }
 }
 
-fn trim(capacity_kwh: f64) -> String {
-    format!("{capacity_kwh:.2}")
+fn trim(size_kwh: f64) -> String {
+    format!("{size_kwh:.2}")
         .trim_end_matches('0')
         .trim_end_matches('.')
         .to_string()
@@ -270,7 +270,7 @@ fn coverage_line(coverage: &Coverage, tz: Tz) -> String {
         coverage.span_days,
         coverage.observed_days,
         coverage.full_days,
-        coverage.gaps.len(),
+        coverage.outages.len(),
         coverage.outage_threshold_seconds / 3_600
     )
 }

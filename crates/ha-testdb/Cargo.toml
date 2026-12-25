@@ -1,6 +1,6 @@
 [package]
 name = "ha-testdb"
-description = "Synthetic Home Assistant recorder databases for tests and the demo, and the check that every text keeps to NAMING.md"
+description = "Synthetic Home Assistant recorder databases for tests and the demo, and the check that texts and code keep to NAMING.md"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

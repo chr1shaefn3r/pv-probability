@@ -143,16 +143,16 @@ const MARGIN_TOP: f64 = 26.0;
 const READOUT_BASELINE: f64 = 14.0;
 const _: () = assert!(READOUT_BASELINE < MARGIN_TOP);
 const PANEL_HEIGHT: f64 = 130.0;
-const PANEL_GAP: f64 = 40.0;
+const PANEL_SPACING: f64 = 40.0;
 const MARGIN_BOTTOM: f64 = 42.0;
 
 fn sweep_chart(sweep: &Sweep, target_years: f64) -> String {
     let count = sweep.results.len();
     let plot_width = BAR_WIDTH * count as f64;
     let width = MARGIN_LEFT + plot_width + MARGIN_RIGHT;
-    let height = MARGIN_TOP + PANEL_HEIGHT * 2.0 + PANEL_GAP + MARGIN_BOTTOM;
+    let height = MARGIN_TOP + PANEL_HEIGHT * 2.0 + PANEL_SPACING + MARGIN_BOTTOM;
     let savings_top = MARGIN_TOP;
-    let payback_top = MARGIN_TOP + PANEL_HEIGHT + PANEL_GAP;
+    let payback_top = MARGIN_TOP + PANEL_HEIGHT + PANEL_SPACING;
 
     let max_savings = sweep
         .results
@@ -288,7 +288,7 @@ fn sweep_chart(sweep: &Sweep, target_years: f64) -> String {
             "<text class=\"tick\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{}</text>",
             MARGIN_LEFT + index as f64 * BAR_WIDTH + BAR_WIDTH / 2.0,
             payback_top + PANEL_HEIGHT + 16.0,
-            escape(&trim_capacity(result.capacity_kwh))
+            escape(&trim_size(result.size_kwh))
         );
     }
     let _ = write!(
@@ -321,7 +321,7 @@ fn panel_scale(max: f64) -> (Vec<f64>, f64) {
 fn describe(result: &SizeResult, currency: &str) -> String {
     format!(
         "{} kWh: {} a year, {} to install, pays back in {}",
-        trim_capacity(result.capacity_kwh),
+        trim_size(result.size_kwh),
         format_money(result.annual_savings, currency),
         format_money(result.investment, currency),
         format_years(result.payback_years)
@@ -329,8 +329,8 @@ fn describe(result: &SizeResult, currency: &str) -> String {
 }
 
 /// `13.5` rather than `13.500000000001`, and `10` rather than `10.0`.
-fn trim_capacity(capacity_kwh: f64) -> String {
-    let text = format!("{capacity_kwh:.2}");
+fn trim_size(size_kwh: f64) -> String {
+    let text = format!("{size_kwh:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
@@ -357,7 +357,7 @@ fn sweep_table(sweep: &Sweep, target_years: f64) -> String {
             } else {
                 ""
             },
-            escape(&trim_capacity(result.capacity_kwh)),
+            escape(&trim_size(result.size_kwh)),
             escape(&format_money(result.investment, currency)),
             escape(&format_money(result.annual_savings, currency)),
             escape(&format_kwh(
@@ -430,7 +430,7 @@ fn budget_section(sweep: &Sweep, options: &PaybackOptions) -> String {
              <strong>{} kWh</strong> battery, which pays back in {}: to be square within \
              {}, the whole installation would have to cost <strong>{}</strong> rather than \
              {}{}.</p>",
-            escape(&trim_capacity(closest.capacity_kwh)),
+            escape(&trim_size(closest.size_kwh)),
             escape(&format_years(closest.payback_years)),
             escape(&years),
             escape(&format_money(budget.investment, currency)),
@@ -455,16 +455,16 @@ fn budget_section(sweep: &Sweep, options: &PaybackOptions) -> String {
             met.len(),
             sweep.results.len(),
             escape(&years),
-            escape(&trim_capacity(cheapest.capacity_kwh)),
+            escape(&trim_size(cheapest.size_kwh)),
             escape(&format_money(cheapest.investment, currency)),
-            escape(&trim_capacity(closest.capacity_kwh)),
+            escape(&trim_size(closest.size_kwh)),
             escape(&format_years(closest.payback_years))
         );
         let _ = write!(
             html,
             "<p>The {} kWh battery has room to spare: up to <strong>{}</strong> would still \
              be square within {}.</p>",
-            escape(&trim_capacity(closest.capacity_kwh)),
+            escape(&trim_size(closest.size_kwh)),
             escape(&format_money(budget.investment, currency)),
             escape(&years)
         );
@@ -479,7 +479,7 @@ fn budget_section(sweep: &Sweep, options: &PaybackOptions) -> String {
                  this report was run with.</p>",
                 escape(&format_money(sweep.economics.base_cost, currency)),
                 escape(&format_money(per_kwh, currency)),
-                escape(&trim_capacity(closest.capacity_kwh)),
+                escape(&trim_size(closest.size_kwh)),
                 escape(&format_money(sweep.economics.cost_per_kwh, currency))
             );
         }
@@ -528,7 +528,7 @@ fn recommendation(sweep: &Sweep) -> String {
         html,
         "<p>A <strong>{} kWh</strong> battery pays for itself fastest: {} to install, \
          {} a year of grid imports avoided, paid off in <strong>{}</strong>.</p>",
-        escape(&trim_capacity(best.capacity_kwh)),
+        escape(&trim_size(best.size_kwh)),
         escape(&format_money(best.investment, currency)),
         escape(&format_money(best.annual_savings, currency)),
         escape(&format_years(best.payback_years))
@@ -548,7 +548,7 @@ fn recommendation(sweep: &Sweep) -> String {
                 "<p>Going one step further to {} kWh adds {} a year for another {}, which on \
                  its own takes {} to pay back - that is where a bigger battery stops earning \
                  its keep.</p>",
-                escape(&trim_capacity(next.capacity_kwh)),
+                escape(&trim_size(next.size_kwh)),
                 escape(&format_money(
                     next.annual_savings - best.annual_savings,
                     currency
@@ -586,7 +586,7 @@ fn sensitivity_section(sweep: &Sweep, options: &PaybackOptions) -> String {
         "<p>Payback of the {} kWh battery at other electricity prices and other quotes. \
          Nothing is re-simulated: the energy it shifts does not depend on what anything \
          costs.</p>",
-        escape(&trim_capacity(best.capacity_kwh))
+        escape(&trim_size(best.size_kwh))
     );
     html.push_str(
         "<div class=\"table-scroll\"><table class=\"sensitivity-table\">\
@@ -900,7 +900,7 @@ mod tests {
         assert_eq!(html.matches("<tr class=\"best\">").count(), 1);
         assert!(html.contains(&format!(
             "<strong>{} kWh</strong> battery pays for itself fastest",
-            trim_capacity(best.capacity_kwh)
+            trim_size(best.size_kwh)
         )));
     }
 
@@ -1111,10 +1111,10 @@ mod tests {
     }
 
     #[test]
-    fn capacities_read_as_people_write_them() {
-        assert_eq!(trim_capacity(10.0), "10");
-        assert_eq!(trim_capacity(13.5), "13.5");
-        assert_eq!(trim_capacity(0.5), "0.5");
+    fn sizes_read_as_people_write_them() {
+        assert_eq!(trim_size(10.0), "10");
+        assert_eq!(trim_size(13.5), "13.5");
+        assert_eq!(trim_size(0.5), "0.5");
     }
 
     #[test]

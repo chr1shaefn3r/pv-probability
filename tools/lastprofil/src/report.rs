@@ -157,7 +157,7 @@ fn months_section(comparison: &Comparison) -> String {
 // Geometry of the monthly chart, in user units; the viewBox scales to the panel's width.
 const BAND: f64 = 64.0;
 const COLUMN: f64 = 20.0;
-const COLUMN_GAP: f64 = 2.0;
+const COLUMN_SPACING: f64 = 2.0;
 const LEFT: f64 = 46.0;
 const RIGHT: f64 = 10.0;
 /// Where the upper panel starts, leaving room for the hover readout and its axis title.
@@ -212,7 +212,7 @@ fn months_chart(comparison: &Comparison) -> String {
 
     for (index, month) in months.iter().enumerate() {
         let band = LEFT + BAND * index as f64;
-        let house = band + (BAND - COLUMN) / 2.0 - (COLUMN + COLUMN_GAP) / 2.0;
+        let house = band + (BAND - COLUMN) / 2.0 - (COLUMN + COLUMN_SPACING) / 2.0;
         let pale = if month.is_measured() { "" } else { " pale" };
         // The band is there to be hovered over: the marks alone would be hard to hit.
         let _ = write!(
@@ -225,7 +225,7 @@ fn months_chart(comparison: &Comparison) -> String {
             DIFFERENCE_TOP + DIFFERENCE_HEIGHT - ENERGY_TOP,
             column(house, energy_y(0.0), energy_y(month.house_kwh)),
             column(
-                house + COLUMN + COLUMN_GAP,
+                house + COLUMN + COLUMN_SPACING,
                 energy_y(0.0),
                 energy_y(month.h0_kwh)
             ),

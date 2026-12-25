@@ -1512,7 +1512,7 @@ fn day_table(
         .collect();
     columns.sort_by_key(|column| column.date);
     let class = |counted: Option<usize>| match counted {
-        None => " class=\"gap\"",
+        None => " class=\"missed\"",
         Some(index) => settled_class(from, index),
     };
     let mut html = format!(
@@ -2123,7 +2123,7 @@ fn curve_chart(reading: &CurveReading) -> String {
         let _ = write!(
             svg,
             "<g class=\"slot\"><circle class=\"hit\" cx=\"{px:.1}\" cy=\"{needed:.1}\" r=\"12\"/>\
-             <line class=\"gap\" x1=\"{px:.1}\" y1=\"{set:.1}\" x2=\"{px:.1}\" y2=\"{needed:.1}\"/>\
+             <line class=\"difference\" x1=\"{px:.1}\" y1=\"{set:.1}\" x2=\"{px:.1}\" y2=\"{needed:.1}\"/>\
              <circle class=\"set\" cx=\"{px:.1}\" cy=\"{set:.1}\" r=\"3.5\"/>\
              <circle class=\"needed{}\" cx=\"{px:.1}\" cy=\"{needed:.1}\" r=\"5\"/>\
              <text class=\"run-label\" x=\"{:.1}\" y=\"{:.1}\">{}</text>\
@@ -2490,7 +2490,7 @@ const BALANCING_CSS: &str = "
 .deviation-chart .slot:hover .readout, .curve-chart .slot:hover .readout { display: block; }
 .curve-chart .now { fill: none; stroke: var(--ink-secondary); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .curve-chart .suggested { fill: none; stroke: var(--curve); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.curve-chart .gap { stroke: var(--ink-muted); stroke-width: 1; }
+.curve-chart .difference { stroke: var(--ink-muted); stroke-width: 1; }
 .curve-chart .set { fill: var(--surface); stroke: var(--ink-muted); stroke-width: 1.5; }
 .curve-chart .needed { fill: var(--curve); stroke: var(--surface); stroke-width: 2; }
 .curve-chart .needed.open { fill: var(--surface); stroke: var(--curve); stroke-width: 2; }
@@ -2524,7 +2524,7 @@ const BALANCING_CSS: &str = "
 .days td.settled { color: var(--ink); font-weight: 600; }
 .days tr.outside td { color: var(--ink-muted); }
 .days td.missing { color: var(--error); font-weight: 600; }
-.days thead th.gap { color: var(--error); }
+.days thead th.missed { color: var(--error); }
 .checklist ol { margin: 0.25rem 0 0.75rem; padding-left: 1.3rem; max-width: 80ch; color: var(--ink-secondary); }
 .checklist li { margin: 0 0 0.4rem; }
 .checklist li strong { color: var(--ink); }

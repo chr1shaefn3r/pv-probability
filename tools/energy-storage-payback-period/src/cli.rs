@@ -272,7 +272,7 @@ impl Args {
             min_slot_coverage: self.min_slot_coverage,
             sizes,
             battery: BatterySpec {
-                capacity_kwh: 0.0,
+                size_kwh: 0.0,
                 usable_fraction: self.usable_fraction,
                 round_trip: self.round_trip,
                 max_charge_kw: self.max_charge_kw,
@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(config.sensitivity, 0.25);
         assert_eq!(config.target_payback_years, 5.0);
         assert_eq!(config.recorder.outage_threshold_seconds, 24 * 3_600);
-        assert_eq!(config.battery.capacity_kwh, 0.0, "filled in per size");
+        assert_eq!(config.battery.size_kwh, 0.0, "filled in per size");
     }
 
     #[test]

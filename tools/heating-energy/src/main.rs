@@ -822,10 +822,10 @@ fn coverage_line(coverage: &Coverage, tz: Tz) -> String {
         (Some(first), Some(last)) => format!("{first} to {last}"),
         _ => "unknown span".to_string(),
     };
-    let outages = match coverage.longest_gap() {
+    let outages = match coverage.longest_outage() {
         Some(longest) => format!(
             "{} outages over {} (longest {})",
-            coverage.gaps.len(),
+            coverage.outages.len(),
             format_duration(coverage.outage_threshold_seconds as f64),
             format_duration(longest.seconds() as f64)
         ),

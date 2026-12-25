@@ -24,8 +24,8 @@ pub struct Economics {
 
 impl Economics {
     /// What a battery of this size costs to put in.
-    pub fn investment(&self, capacity_kwh: f64) -> f64 {
-        self.base_cost + self.cost_per_kwh * capacity_kwh
+    pub fn investment(&self, size_kwh: f64) -> f64 {
+        self.base_cost + self.cost_per_kwh * size_kwh
     }
 }
 
@@ -48,12 +48,12 @@ pub fn affordable_investment(annual_savings: f64, years: f64) -> f64 {
 
 /// The per-kWh price a budget leaves once the fixed part of the bill is paid, or `None`
 /// when that fixed part alone already exceeds it.
-pub fn affordable_cost_per_kwh(budget: f64, base_cost: f64, capacity_kwh: f64) -> Option<f64> {
-    if capacity_kwh <= 0.0 {
+pub fn affordable_cost_per_kwh(budget: f64, base_cost: f64, size_kwh: f64) -> Option<f64> {
+    if size_kwh <= 0.0 {
         return None;
     }
     let remaining = budget - base_cost;
-    (remaining > 0.0).then_some(remaining / capacity_kwh)
+    (remaining > 0.0).then_some(remaining / size_kwh)
 }
 
 /// What one battery size would have to cost to pay back inside a target period.
@@ -75,7 +75,7 @@ pub struct Budget {
 /// One battery size, simulated and priced.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SizeResult {
-    pub capacity_kwh: f64,
+    pub size_kwh: f64,
     pub simulation: Simulation,
     /// Savings over the observed history, before annualising.
     pub observed_savings: f64,
@@ -125,7 +125,7 @@ impl Sweep {
             cost_per_kwh: affordable_cost_per_kwh(
                 investment,
                 self.economics.base_cost,
-                result.capacity_kwh,
+                result.size_kwh,
             ),
             discount: (quoted > investment && quoted > 0.0).then_some(1.0 - investment / quoted),
             met: result
@@ -151,7 +151,7 @@ impl Sweep {
             .savings(price, self.economics.feed_in_price)
             * self.annualisation;
         payback_years(
-            self.economics.investment(result.capacity_kwh) * cost_factor,
+            self.economics.investment(result.size_kwh) * cost_factor,
             savings,
         )
     }
@@ -196,13 +196,13 @@ pub fn sweep(
     let mut results: Vec<SizeResult> = sizes
         .iter()
         .zip(simulations)
-        .map(|(capacity_kwh, simulation)| {
+        .map(|(size_kwh, simulation)| {
             let observed_savings =
                 simulation.savings(economics.price_per_kwh, economics.feed_in_price);
             let annual_savings = observed_savings * annualisation;
-            let investment = economics.investment(*capacity_kwh);
+            let investment = economics.investment(*size_kwh);
             SizeResult {
-                capacity_kwh: *capacity_kwh,
+                size_kwh: *size_kwh,
                 observed_savings,
                 annual_savings,
                 investment,
@@ -218,7 +218,7 @@ pub fn sweep(
             }
         })
         .collect();
-    results.sort_by(|a, b| a.capacity_kwh.total_cmp(&b.capacity_kwh));
+    results.sort_by(|a, b| a.size_kwh.total_cmp(&b.size_kwh));
 
     // What each step up costs against what it alone adds.
     for index in 0..results.len() {
@@ -557,8 +557,8 @@ mod tests {
                 assert!(
                     room(result) <= best_room + 1e-12,
                     "{} kWh has more room at {target} years than {} kWh",
-                    result.capacity_kwh,
-                    closest.capacity_kwh
+                    result.size_kwh,
+                    closest.size_kwh
                 );
             }
         }

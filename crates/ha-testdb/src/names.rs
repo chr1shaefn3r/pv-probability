@@ -1,9 +1,13 @@
-//! Holding what a user reads, and the comments in the code, to `NAMING.md`, for the tests.
+//! Holding what a user reads, and the code itself, to `NAMING.md`, for the tests.
 //!
 //! The dictionary there gives every thing one name, and beside it the words that are not
 //! used for it. [`out_of_line`] finds those words in a README, in `--help`, on the console,
-//! in a report or in the code's [`comments`], and [`option_mismatches`] sets a README's
-//! option table against `--help`.
+//! in a report or in the code's [`comments`] and [`identifiers`], and [`option_mismatches`]
+//! sets a README's option table against `--help`.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::sync::LazyLock;
 
 /// The dictionary itself, so a row added to it is held to at once.
 const NAMING: &str = include_str!("../../../NAMING.md");
@@ -12,10 +16,12 @@ const NAMING: &str = include_str!("../../../NAMING.md");
 struct Entry {
     name: String,
     not: Vec<String>,
+    /// Whether the name contains a word that is not used for another, as "max gap" does.
+    holds_another: bool,
 }
 
-fn dictionary() -> Vec<Entry> {
-    let entries: Vec<Entry> = NAMING
+static DICTIONARY: LazyLock<Vec<Entry>> = LazyLock::new(|| {
+    let mut entries: Vec<Entry> = NAMING
         .lines()
         .filter(|line| line.starts_with("| **"))
         .map(|line| {
@@ -27,12 +33,17 @@ fn dictionary() -> Vec<Entry> {
                     .map(plain)
                     .filter(|word| word != "-")
                     .collect(),
+                holds_another: false,
             }
         })
         .collect();
     assert!(!entries.is_empty(), "NAMING.md has no dictionary");
+    let not: Vec<String> = entries.iter().flat_map(|entry| entry.not.clone()).collect();
+    for entry in &mut entries {
+        entry.holds_another = not.iter().any(|word| !places(&entry.name, word).is_empty());
+    }
     entries
-}
+});
 
 /// `text` in lower case on one line, without Markdown's marks.
 fn plain(text: &str) -> String {
@@ -45,14 +56,24 @@ fn plain(text: &str) -> String {
 
 /// Where `word`, or its plural, stands in `text` as a word of its own. A hyphen or an
 /// underscore makes it part of another: an option, an id.
-fn places(text: &str, word: &str) -> Vec<usize> {
+fn places(text: &str, word: &str) -> Vec<Range<usize>> {
     let part = |character: char| character.is_alphanumeric() || "-_".contains(character);
-    text.match_indices(word)
-        .map(|(at, _)| at)
-        .filter(|at| {
-            let after = &text[at + word.len()..];
-            let after = after.strip_prefix('s').unwrap_or(after);
-            !text[..*at].ends_with(part) && !after.starts_with(part)
+    // A plural in "-ies" shares all but the last letter.
+    let (stem, plural) = match word.strip_suffix('y') {
+        Some(stem) => (stem, "ies"),
+        None => (word, "s"),
+    };
+    let endings = [plural, &word[stem.len()..]];
+    text.match_indices(stem)
+        .filter(|(at, _)| !text[..*at].ends_with(part))
+        .filter_map(|(at, _)| {
+            let after = at + stem.len();
+            let ending = endings.into_iter().find(|ending| {
+                text[after..]
+                    .strip_prefix(ending)
+                    .is_some_and(|rest| !rest.starts_with(part))
+            })?;
+            Some(at..after + ending.len())
         })
         .collect()
 }
@@ -62,37 +83,24 @@ fn places(text: &str, word: &str) -> Vec<usize> {
 ///
 /// A name may be explained in brackets behind it: `Heizkurve (heating curve)`.
 pub fn out_of_line(text: &str) -> Vec<String> {
-    let entries = dictionary();
     let mut text = plain(text);
-    // A name that contains another's word, as "max gap" does, is a name all the same.
-    for entry in &entries {
-        if entries
-            .iter()
-            .flat_map(|other| &other.not)
-            .any(|word| !places(&entry.name, word).is_empty())
-        {
-            text = text.replace(&entry.name, "");
-        }
+    // Such a name is a name all the same.
+    for entry in DICTIONARY.iter().filter(|entry| entry.holds_another) {
+        text = text.replace(&entry.name, "");
     }
     let mut found = Vec::new();
-    for Entry { name, not } in &entries {
-        for word in not {
-            for at in places(&text, word) {
-                let (before, after) = (&text[..at], &text[at + word.len()..]);
-                if before.ends_with(&format!("{name} (")) && after.starts_with(')') {
-                    continue;
-                }
-                let start = before.char_indices().rev().nth(39).map_or(0, |(at, _)| at);
-                let end = after
-                    .char_indices()
-                    .nth(30)
-                    .map_or(after.len(), |(at, _)| at);
-                found.push(format!(
-                    "...{}{word}{}...: say {name}",
-                    &before[start..],
-                    &after[..end]
-                ));
+    for Entry { name, not, .. } in DICTIONARY.iter() {
+        for place in not.iter().flat_map(|word| places(&text, word)) {
+            let (before, after) = (&text[..place.start], &text[place.end..]);
+            if before.ends_with(&format!("{name} (")) && after.starts_with(')') {
+                continue;
             }
+            let start = before.char_indices().rev().nth(39).map_or(0, |(at, _)| at);
+            let end = after
+                .char_indices()
+                .nth(30)
+                .map_or(text.len(), |(at, _)| place.end + at);
+            found.push(format!("...{}...: say {name}", &text[start..end]));
         }
     }
     found
@@ -218,6 +226,85 @@ pub fn comments(source: &str) -> String {
         .join("\n")
 }
 
+/// Every identifier in Rust source, as it is written. Strings and comments are skipped.
+pub fn identifiers(source: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut rest = source;
+    while let Some(first) = rest.chars().next() {
+        let length = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            rest.find("*/").map_or(rest.len(), |end| end + 2)
+        } else if first == '"' {
+            quoted(rest, '"')
+        } else if first == '\'' {
+            // A character ends with a quote as well; a lifetime does not.
+            let mut inside = rest[1..].chars();
+            match (inside.next(), inside.next()) {
+                (Some('\\'), _) | (Some(_), Some('\'')) => quoted(rest, '\''),
+                _ => 1,
+            }
+        } else if first.is_alphabetic() || first == '_' {
+            let end = rest
+                .find(|character: char| !character.is_alphanumeric() && character != '_')
+                .unwrap_or(rest.len());
+            let (name, after) = rest.split_at(end);
+            let hashes = after.len() - after.trim_start_matches('#').len();
+            if ["r", "br"].contains(&name) && after[hashes..].starts_with('"') {
+                let closing = format!("\"{}", "#".repeat(hashes));
+                let text = end + hashes + 1;
+                rest[text..]
+                    .find(&closing)
+                    .map_or(rest.len(), |at| text + at + closing.len())
+            } else {
+                if name != "b" || !after.starts_with(['"', '\'']) {
+                    found.insert(name.to_string());
+                }
+                end
+            }
+        } else if first.is_ascii_digit() {
+            // The unit behind a number, as in `1_usize`, is part of it.
+            rest.find(|character: char| !character.is_alphanumeric() && character != '_')
+                .unwrap_or(rest.len())
+        } else {
+            first.len_utf8()
+        };
+        rest = &rest[length..];
+    }
+    found
+}
+
+/// How long the string or character that `text` begins with is, both its quotes included.
+fn quoted(text: &str, quote: char) -> usize {
+    let mut escaped = false;
+    for (at, character) in text.char_indices().skip(1) {
+        match character {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            _ if character == quote => return at + character.len_utf8(),
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+/// An identifier as the words it is made of: `longest_outage` and `LongestOutage` alike are
+/// "longest outage".
+pub fn words(identifier: &str) -> String {
+    let mut words = String::new();
+    let mut before = '_';
+    for character in identifier.chars() {
+        if character == '_' || (character.is_uppercase() && before.is_lowercase()) {
+            words.push(' ');
+        }
+        if character != '_' {
+            words.extend(character.to_lowercase());
+        }
+        before = character;
+    }
+    words.trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -235,6 +322,11 @@ mod tests {
         assert!(found[0].ends_with("say heatmap"), "{found:?}");
         assert_eq!(out_of_line("Two FLAME GRAPHS").len(), 1, "plural, any case");
         assert_eq!(out_of_line("a flame\n    graph").len(), 1, "across lines");
+        assert_eq!(
+            out_of_line("two capacities each"),
+            ["...two capacities each...: say battery, its size"],
+            "plural in -ies"
+        );
         assert!(out_of_line("The plot is a heatmap.").is_empty());
     }
 
@@ -348,21 +440,71 @@ Reading the database:
         found
     }
 
-    #[test]
-    fn the_comments_in_every_crate_use_the_names_of_the_dictionary() {
+    /// What `check` finds in every Rust file of the workspace, behind the file's name.
+    fn in_every_crate(check: impl Fn(&str) -> Vec<String>) -> Vec<String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let files = [sources(&root.join("crates")), sources(&root.join("tools"))].concat();
         assert!(files.len() > 30, "only {} files", files.len());
-        let found: Vec<String> = files
+        files
             .iter()
             .flat_map(|path| {
-                let source = std::fs::read_to_string(path).unwrap();
                 let place = path.strip_prefix(&root).unwrap().display().to_string();
-                out_of_line(&comments(&source))
+                check(&std::fs::read_to_string(path).unwrap())
                     .into_iter()
-                    .map(move |word| format!("{place}: {word}"))
+                    .map(move |found| format!("{place}: {found}"))
             })
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn the_comments_in_every_crate_use_the_names_of_the_dictionary() {
+        let found = in_every_crate(|source| out_of_line(&comments(source)));
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+
+    #[test]
+    fn identifiers_are_read_without_the_strings_and_comments_beside_them() {
+        let source = [
+            "/// Not `this`.",
+            "fn longest<'life>(of: &'life str) -> char { // nor this",
+            "    let text = \"nor \\\" this\"; /* nor this */",
+            "    let raw = r#\"nor \"this\"\"#;",
+            "    if text == raw { '\"' } else { 'x' }",
+            "}",
+        ];
+        let found = identifiers(&source.join("\n"));
+        for name in ["longest", "life", "of", "text", "raw", "else"] {
+            assert!(found.contains(name), "{name}: {found:?}");
+        }
+        for other in ["this", "nor", "Not", "x", "r"] {
+            assert!(!found.contains(other), "{other}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn an_identifier_is_read_as_its_words() {
+        assert_eq!(words("longest_outage"), "longest outage");
+        assert_eq!(words("LongestOutage"), "longest outage");
+        assert_eq!(words("STRIP_SPACE"), "strip space");
+        assert_eq!(words("DIN_V18599"), "din v18599");
+    }
+
+    /// Names of the standard library and of chrono, which are theirs to choose.
+    const NOT_OURS: [&str; 2] = ["with_capacity", "TimeZone"];
+
+    #[test]
+    fn the_identifiers_in_every_crate_use_the_names_of_the_dictionary() {
+        let found = in_every_crate(|source| {
+            identifiers(source)
+                .into_iter()
+                .filter(|identifier| !NOT_OURS.contains(&identifier.as_str()))
+                .flat_map(|identifier| {
+                    out_of_line(&words(&identifier))
+                        .into_iter()
+                        .map(move |found| format!("{identifier}: {found}"))
+                })
+                .collect()
+        });
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
 }

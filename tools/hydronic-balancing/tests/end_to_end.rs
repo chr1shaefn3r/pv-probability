@@ -346,6 +346,12 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         2
     );
     assert!(html.contains("Take a fresh copy of the database"));
+    // The day is not read, but what the outside thermometer recorded on it is not missing.
+    assert_eq!(
+        html.matches("<td class=\"missing\">").count(),
+        html.matches("<td class=\"missing\">missing</td>").count(),
+        "only a value that is missing is marked as missing"
+    );
     assert_eq!(out_of_line(&stdout), [""; 0]);
     assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
 }

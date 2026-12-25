@@ -17,12 +17,12 @@ use crate::timeutil::{DayNumber, day_to_date, local_day, local_parts};
 
 /// An outage: a stretch of time between two observations with nothing in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Gap {
+pub struct Outage {
     pub start_ts: i64,
     pub end_ts: i64,
 }
 
-impl Gap {
+impl Outage {
     pub fn seconds(&self) -> i64 {
         (self.end_ts - self.start_ts).max(0)
     }
@@ -34,7 +34,7 @@ impl Gap {
 /// Samples are merged first, so overlapping or touching readings do not invent outages, and
 /// the time before the first and after the last reading is not an outage - the recorder was
 /// simply not asked about it.
-pub fn gaps(samples: &[Sample], threshold_seconds: i64) -> Vec<Gap> {
+pub fn outages(samples: &[Sample], threshold_seconds: i64) -> Vec<Outage> {
     let mut spans: Vec<(i64, i64)> = samples
         .iter()
         .filter(|sample| sample.duration() > 0)
@@ -46,18 +46,18 @@ pub fn gaps(samples: &[Sample], threshold_seconds: i64) -> Vec<Gap> {
     spans.sort_unstable();
 
     let threshold = threshold_seconds.max(1);
-    let mut gaps = Vec::new();
+    let mut outages = Vec::new();
     let mut covered_until = spans[0].1;
     for (start, end) in spans.into_iter().skip(1) {
         if start - covered_until >= threshold {
-            gaps.push(Gap {
+            outages.push(Outage {
                 start_ts: covered_until,
                 end_ts: start,
             });
         }
         covered_until = covered_until.max(end);
     }
-    gaps
+    outages
 }
 
 /// How many days of the calendar each facet could have covered, given the span the data
@@ -106,7 +106,7 @@ pub struct Coverage {
     /// Total observation time, in seconds.
     pub observed_seconds: f64,
     /// Outages longer than the reporting threshold, in chronological order.
-    pub gaps: Vec<Gap>,
+    pub outages: Vec<Outage>,
     /// The threshold those outages were found with, in seconds.
     pub outage_threshold_seconds: i64,
     /// Facet labels with no data at all, e.g. the months never recorded.
@@ -153,7 +153,7 @@ impl Coverage {
             observed_days,
             full_days,
             observed_seconds: samples.iter().map(|sample| sample.duration() as f64).sum(),
-            gaps: gaps(samples, outage_threshold_seconds),
+            outages: outages(samples, outage_threshold_seconds),
             outage_threshold_seconds,
             missing_facets,
         })
@@ -168,13 +168,13 @@ impl Coverage {
     }
 
     /// The longest outage, if any.
-    pub fn longest_gap(&self) -> Option<&Gap> {
-        self.gaps.iter().max_by_key(|gap| gap.seconds())
+    pub fn longest_outage(&self) -> Option<&Outage> {
+        self.outages.iter().max_by_key(|outage| outage.seconds())
     }
 
     /// Total time inside reported outages, in seconds.
     pub fn missing_seconds(&self) -> i64 {
-        self.gaps.iter().map(Gap::seconds).sum()
+        self.outages.iter().map(Outage::seconds).sum()
     }
 
     /// First and last local date, for labels.
@@ -263,11 +263,11 @@ mod tests {
     const DAY: i64 = 86_400;
 
     #[test]
-    fn continuous_data_has_no_gaps() {
+    fn continuous_data_has_no_outages() {
         let samples: Vec<Sample> = (0..48)
             .map(|hour| Sample::new(hour * HOUR, (hour + 1) * HOUR, 100.0))
             .collect();
-        assert!(gaps(&samples, HOUR).is_empty());
+        assert!(outages(&samples, HOUR).is_empty());
     }
 
     #[test]
@@ -277,13 +277,13 @@ mod tests {
             Sample::new(10 * HOUR, 11 * HOUR, 100.0),
         ];
         assert_eq!(
-            gaps(&samples, 6 * HOUR),
-            vec![Gap {
+            outages(&samples, 6 * HOUR),
+            vec![Outage {
                 start_ts: HOUR,
                 end_ts: 10 * HOUR
             }]
         );
-        assert_eq!(gaps(&samples, 6 * HOUR)[0].seconds(), 9 * HOUR);
+        assert_eq!(outages(&samples, 6 * HOUR)[0].seconds(), 9 * HOUR);
     }
 
     #[test]
@@ -292,12 +292,12 @@ mod tests {
             Sample::new(0, HOUR, 100.0),
             Sample::new(3 * HOUR, 4 * HOUR, 100.0),
         ];
-        assert!(gaps(&samples, 6 * HOUR).is_empty());
-        assert_eq!(gaps(&samples, 2 * HOUR).len(), 1);
+        assert!(outages(&samples, 6 * HOUR).is_empty());
+        assert_eq!(outages(&samples, 2 * HOUR).len(), 1);
     }
 
     #[test]
-    fn overlapping_and_touching_samples_do_not_invent_gaps() {
+    fn overlapping_and_touching_samples_do_not_invent_outages() {
         // A long sample that swallows the next two, then a real hole.
         let samples = vec![
             Sample::new(0, 10 * HOUR, 100.0),
@@ -305,10 +305,10 @@ mod tests {
             Sample::new(2 * HOUR, 3 * HOUR, 100.0),
             Sample::new(30 * HOUR, 31 * HOUR, 100.0),
         ];
-        let gaps = gaps(&samples, 6 * HOUR);
-        assert_eq!(gaps.len(), 1);
-        assert_eq!(gaps[0].start_ts, 10 * HOUR);
-        assert_eq!(gaps[0].end_ts, 30 * HOUR);
+        let outages = outages(&samples, 6 * HOUR);
+        assert_eq!(outages.len(), 1);
+        assert_eq!(outages[0].start_ts, 10 * HOUR);
+        assert_eq!(outages[0].end_ts, 30 * HOUR);
     }
 
     #[test]
@@ -317,14 +317,14 @@ mod tests {
             Sample::new(30 * HOUR, 31 * HOUR, 100.0),
             Sample::new(0, HOUR, 100.0),
         ];
-        assert_eq!(gaps(&samples, 6 * HOUR).len(), 1);
+        assert_eq!(outages(&samples, 6 * HOUR).len(), 1);
     }
 
     #[test]
-    fn the_time_before_and_after_the_data_is_not_a_gap() {
+    fn the_time_before_and_after_the_data_is_not_an_outage() {
         let samples = vec![Sample::new(1_000 * DAY, 1_000 * DAY + HOUR, 100.0)];
-        assert!(gaps(&samples, HOUR).is_empty());
-        assert!(gaps(&[], HOUR).is_empty());
+        assert!(outages(&samples, HOUR).is_empty());
+        assert!(outages(&[], HOUR).is_empty());
     }
 
     #[test]
@@ -334,9 +334,13 @@ mod tests {
             Sample::new(5 * HOUR, 5 * HOUR, 100.0),
             Sample::new(30 * HOUR, 31 * HOUR, 100.0),
         ];
-        let gaps = gaps(&samples, 6 * HOUR);
-        assert_eq!(gaps.len(), 1, "the empty sample must not split the hole");
-        assert_eq!(gaps[0].seconds(), 29 * HOUR);
+        let outages = outages(&samples, 6 * HOUR);
+        assert_eq!(
+            outages.len(),
+            1,
+            "the empty sample must not split the outage"
+        );
+        assert_eq!(outages[0].seconds(), 29 * HOUR);
     }
 
     #[test]
@@ -409,8 +413,8 @@ mod tests {
         assert_eq!(coverage.span_days, 10);
         assert_eq!(coverage.observed_days, 2);
         assert_eq!(coverage.observed_seconds, 2.0 * HOUR as f64);
-        assert_eq!(coverage.gaps.len(), 1);
-        assert_eq!(coverage.longest_gap().unwrap().seconds(), 9 * DAY - HOUR);
+        assert_eq!(coverage.outages.len(), 1);
+        assert_eq!(coverage.longest_outage().unwrap().seconds(), 9 * DAY - HOUR);
         assert_eq!(coverage.missing_seconds(), 9 * DAY - HOUR);
         assert!((coverage.day_fraction() - 0.2).abs() < 1e-9);
         assert!(coverage.is_sparse(), "two days out of ten is sparse");
@@ -467,7 +471,7 @@ mod tests {
             Coverage::describe(&samples, 200, 200, &[0], Grouping::Month, UTC, 24 * HOUR)
                 .expect("coverage");
         assert!(!coverage.is_sparse(), "unbroken data is not sparse");
-        assert!(coverage.gaps.is_empty());
+        assert!(coverage.outages.is_empty());
         // ... but two hundred days is still less than a year of seasons.
         assert!(!coverage.covers_full_year());
         assert!(coverage.needs_caution());

@@ -220,12 +220,12 @@ fn a_cheap_enough_installation_reaches_a_five_year_payback() {
     let budget = quoted.budget(best, 5.0);
     let cheaper = sweep(
         &paired,
-        &[best.capacity_kwh],
+        &[best.size_kwh],
         &template,
         &Economics {
             // Put the whole budget into the per-kWh price, with nothing fixed to pay.
             base_cost: 0.0,
-            cost_per_kwh: budget.investment / best.capacity_kwh,
+            cost_per_kwh: budget.investment / best.size_kwh,
             ..economics()
         },
     );

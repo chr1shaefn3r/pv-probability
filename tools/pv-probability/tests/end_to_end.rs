@@ -498,7 +498,7 @@ fn the_outage_is_found_with_the_right_length() {
     let (conn, _, _) = sparse_database();
     let (_, _, coverage) = sparse_analysis(&conn);
 
-    let longest = coverage.longest_gap().expect("the nine day outage");
+    let longest = coverage.longest_outage().expect("the nine day outage");
     let days = longest.seconds() as f64 / 86_400.0;
     assert!(
         (8.5..=9.5).contains(&days),
@@ -507,15 +507,15 @@ fn the_outage_is_found_with_the_right_length() {
 
     // The weekly single-day holes are exactly a day long, so they are reported too - and
     // nothing else is.
-    for gap in &coverage.gaps {
-        let length = gap.seconds() as f64 / 86_400.0;
+    for outage in &coverage.outages {
+        let length = outage.seconds() as f64 / 86_400.0;
         assert!(
             (0.9..=1.1).contains(&length) || (8.5..=9.5).contains(&length),
-            "unexpected {length:.2} day gap"
+            "unexpected {length:.2} day outage"
         );
     }
     assert!(
-        coverage.gaps.len() > 5,
+        coverage.outages.len() > 5,
         "the weekly holes should be visible too"
     );
 }

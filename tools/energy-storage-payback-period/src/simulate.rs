@@ -6,7 +6,7 @@ use crate::pair::PairedStep;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BatterySpec {
     /// Its size: the nominal kWh.
-    pub capacity_kwh: f64,
+    pub size_kwh: f64,
     /// Share of its size a battery is actually cycled over.
     pub usable_fraction: f64,
     /// Round trip efficiency, charged half on the way in and half on the way out.
@@ -17,10 +17,10 @@ pub struct BatterySpec {
 }
 
 impl BatterySpec {
-    /// A battery of `capacity_kwh` with the usual assumptions.
-    pub fn new(capacity_kwh: f64, usable_fraction: f64, round_trip: f64) -> Self {
+    /// A battery of `size_kwh` with the usual assumptions.
+    pub fn new(size_kwh: f64, usable_fraction: f64, round_trip: f64) -> Self {
         Self {
-            capacity_kwh,
+            size_kwh,
             usable_fraction,
             round_trip,
             max_charge_kw: None,
@@ -30,7 +30,7 @@ impl BatterySpec {
 
     /// The energy actually available to cycle, in kWh.
     pub fn usable_kwh(&self) -> f64 {
-        (self.capacity_kwh * self.usable_fraction).max(0.0)
+        (self.size_kwh * self.usable_fraction).max(0.0)
     }
 
     /// One-way efficiency: the round trip is charged half on each side, so that
@@ -125,37 +125,37 @@ pub fn simulate(steps: &[PairedStep], spec: &BatterySpec) -> Simulation {
 /// two divisions every step waits on are hidden behind each other's latency.
 pub const LANES: usize = 8;
 
-/// [`simulate`] for every size in `capacities`, all else as in `template`.
+/// [`simulate`] for every size in `sizes`, all else as in `template`.
 ///
 /// A replay is one long chain - each step starts from the state of charge the last one
-/// left - so a single battery cannot be split up. Different capacities are independent,
-/// though, and every step does the same arithmetic for each: the capacities are taken
+/// left - so a single battery cannot be split up. Different sizes are independent,
+/// though, and every step does the same arithmetic for each: the sizes are taken
 /// [`LANES`] at a time and replayed together, one per SIMD lane. Each lane does exactly
 /// the operations [`simulate`] does, in the same order, so the results are the same to
 /// the last bit.
 pub fn simulate_sizes(
     steps: &[PairedStep],
     template: &BatterySpec,
-    capacities: &[f64],
+    sizes: &[f64],
 ) -> Vec<Simulation> {
-    capacities
+    sizes
         .chunks(LANES)
         .flat_map(|group| simulate_group(steps, template, group))
         .collect()
 }
 
-/// Up to [`LANES`] capacities replayed together.
+/// Up to [`LANES`] sizes replayed together.
 pub fn simulate_group(
     steps: &[PairedStep],
     template: &BatterySpec,
-    capacities: &[f64],
+    sizes: &[f64],
 ) -> Vec<Simulation> {
-    assert!(capacities.len() <= LANES, "{} capacities", capacities.len());
+    assert!(sizes.len() <= LANES, "{} sizes", sizes.len());
     let eta = template.one_way();
     let mut usable = [0.0; LANES];
-    for (lane, capacity_kwh) in capacities.iter().enumerate() {
+    for (lane, size_kwh) in sizes.iter().enumerate() {
         usable[lane] = BatterySpec {
-            capacity_kwh: *capacity_kwh,
+            size_kwh: *size_kwh,
             ..*template
         }
         .usable_kwh();
@@ -168,7 +168,7 @@ pub fn simulate_group(
     };
     // A battery with nothing to cycle does nothing, as `simulate` says; its lane ran
     // along with the others, and is simply not used.
-    (0..capacities.len())
+    (0..sizes.len())
         .map(|lane| {
             if usable[lane] > 0.0 {
                 lanes[lane]
@@ -455,8 +455,8 @@ mod tests {
     }
 
     /// A lossless battery, so the arithmetic in a test is the arithmetic being tested.
-    fn perfect(capacity_kwh: f64) -> BatterySpec {
-        BatterySpec::new(capacity_kwh, 1.0, 1.0)
+    fn perfect(size_kwh: f64) -> BatterySpec {
+        BatterySpec::new(size_kwh, 1.0, 1.0)
     }
 
     #[test]
@@ -474,8 +474,8 @@ mod tests {
     #[test]
     fn nothing_happens_without_a_battery() {
         let day = steps(&[(0.0, 4.0), (3.0, 0.0)]);
-        for capacity in [0.0, -5.0] {
-            let result = simulate(&day, &perfect(capacity));
+        for size in [0.0, -5.0] {
+            let result = simulate(&day, &perfect(size));
             assert_eq!(result.avoided_import_kwh, 0.0);
             assert_eq!(result.lost_export_kwh, 0.0);
             assert_eq!(result.full_cycles, 0.0);
@@ -570,11 +570,11 @@ mod tests {
             day.extend(steps(&[(0.0, 6.0), (0.0, 6.0), (4.0, 0.0), (4.0, 0.0)]));
         }
         let mut previous = 0.0;
-        for capacity in [0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0] {
-            let saved = simulate(&day, &BatterySpec::new(capacity, 0.9, 0.9)).avoided_import_kwh;
+        for size in [0.0, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0] {
+            let saved = simulate(&day, &BatterySpec::new(size, 0.9, 0.9)).avoided_import_kwh;
             assert!(
                 saved >= previous - 1e-9,
-                "{capacity} kWh saved {saved}, less than the smaller battery's {previous}"
+                "{size} kWh saved {saved}, less than the smaller battery's {previous}"
             );
             previous = saved;
         }
@@ -607,7 +607,7 @@ mod tests {
         let year = a_year();
         // Seventeen sizes: two full groups and a ragged one, with a battery too small to
         // cycle anything among them.
-        let capacities: Vec<f64> = (0..17).map(|index| f64::from(index) * 1.37).collect();
+        let sizes: Vec<f64> = (0..17).map(|index| f64::from(index) * 1.37).collect();
         let mut limited = BatterySpec::new(0.0, 0.9, 0.88);
         limited.max_charge_kw = Some(3.3);
         limited.max_discharge_kw = Some(2.1);
@@ -617,13 +617,13 @@ mod tests {
             BatterySpec::new(0.0, 1.0, 1.0),
             limited,
         ] {
-            let together = simulate_sizes(&year, &template, &capacities);
-            assert_eq!(together.len(), capacities.len());
-            for (capacity_kwh, side_by_side) in capacities.iter().zip(&together) {
+            let together = simulate_sizes(&year, &template, &sizes);
+            assert_eq!(together.len(), sizes.len());
+            for (size_kwh, side_by_side) in sizes.iter().zip(&together) {
                 let alone = simulate(
                     &year,
                     &BatterySpec {
-                        capacity_kwh: *capacity_kwh,
+                        size_kwh: *size_kwh,
                         ..template
                     },
                 );
@@ -635,7 +635,7 @@ mod tests {
                     (alone.peak_soc_kwh, side_by_side.peak_soc_kwh),
                     (alone.final_soc_kwh, side_by_side.final_soc_kwh),
                 ] {
-                    assert_eq!(left.to_bits(), right.to_bits(), "{capacity_kwh} kWh");
+                    assert_eq!(left.to_bits(), right.to_bits(), "{size_kwh} kWh");
                 }
             }
         }
