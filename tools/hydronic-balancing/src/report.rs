@@ -150,7 +150,7 @@ pub fn page(
     let lede = format!(
         "Every run of the balancing, one after the other: how warm each room settled against its \
          target with every {} open. The spread between the rooms is what the {} are for; the \
-         level they sit at together is what the heating curve is for.",
+         level they sit at together is what the Heizkurve (heating curve) is for.",
         if options.floors() {
             "valve and floor loop"
         } else {
@@ -218,7 +218,7 @@ fn overview(results: &[RunResult], options: &ReportOptions) -> String {
                     Status::DataMissing if result.ends_early().is_some() => {
                         "take a fresh copy of the database".to_string()
                     }
-                    Status::DataMissing => "fill the gap or repeat it".to_string(),
+                    Status::DataMissing => "drop the missing days or repeat it".to_string(),
                     Status::Settling { .. } | Status::TooShort | Status::NotRecorded
                         if result.still_going() =>
                     {
@@ -921,7 +921,7 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
             "<p class=\"note\">A mild run, at {}. The spread between the rooms shifts with the \
              weather, and the valves have to suit the cold, when every room needs all its \
              heating and no thermostat can make up for a valve: throttle by a run below {}{}. A \
-             mild run is worth most for the slope of the heating curve.</p>",
+             mild run is worth most for the slope of the Heizkurve.</p>",
             escape(&format_celsius(view.settled.outside)),
             escape(&format_celsius(MILD)),
             if view.has_settings() {
@@ -1630,9 +1630,9 @@ fn missing_box(result: &RunResult, options: &ReportOptions) -> String {
         let _ = write!(
             html,
             "<p>Check the thermometers named - a flat battery, a lost connection, Home \
-             Assistant down. If the gap lies at the start or the end of the run, move its \
-             first_day or last_day past it: {} days that agree are still enough. Otherwise \
-             repeat the run.</p>",
+             Assistant down. If the missing days lie at the start or the end of the run, move \
+             its first_day or last_day past them: {} days that agree are still enough. \
+             Otherwise repeat the run.</p>",
             in_words(result.min_days)
         );
     }
@@ -2024,7 +2024,7 @@ fn curve_chart(reading: &CurveReading) -> String {
 
     let mut svg = format!(
         "<svg class=\"curve-chart\" viewBox=\"0 0 {CHART_WIDTH:.0} {height:.0}\" role=\"img\" \
-         aria-label=\"The heating curve: supply temperature against outside temperature\" \
+         aria-label=\"The Heizkurve: supply temperature against outside temperature\" \
          preserveAspectRatio=\"xMidYMid meet\"><g class=\"grid\">"
     );
     let mut supply = low;
@@ -2187,7 +2187,7 @@ fn checklist(options: &ReportOptions) -> String {
     let floors = options.floors();
     let mut html = String::from(
         "<section class=\"panel checklist\"><h2>Before every run</h2><p>A run only says \
-         something about the valves and the heating curve if nothing else moves the rooms. For \
+         something about the valves and the Heizkurve if nothing else moves the rooms. For \
          every run, from its first day to its last:</p><ol>\
          <li><strong>Every valve open.</strong> Thermostat heads off, or turned to their highest \
          setting; smart thermostats set to their maximum so they never close. The valves' \
@@ -2197,8 +2197,8 @@ fn checklist(options: &ReportOptions) -> String {
     if floors {
         html.push_str(
             " <strong>Every floor loop open</strong> too: the actuators on the manifold taken \
-             off or powered open, every room thermostat of the floor heating at its highest, \
-             and every loop's flow meter where the runs file records it.",
+             off or powered open, every room thermostat of the underfloor heating at its \
+             highest, and every loop's flow meter where the runs file records it.",
         );
     }
     html.push_str(
@@ -2209,7 +2209,7 @@ fn checklist(options: &ReportOptions) -> String {
          have one.</li>",
     );
     html.push_str(
-        "<li><strong>The heating curve as written down.</strong> Neigung, Niveau and Raumsoll \
+        "<li><strong>The Heizkurve as written down.</strong> Neigung, Niveau and Raumsoll \
          stay as the run records them, from the first day to the last.</li>",
     );
     html.push_str(

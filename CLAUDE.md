@@ -28,16 +28,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   the CPU, not by waiting. The report is the same, byte for byte, on any number of threads.
 - **One thing has one name wherever a user meets it**: READMEs, options and `--help`, console,
   HTML reports and config files. [NAMING.md](NAMING.md) is the dictionary; look names up there
-  before writing any, and add what is new.
+  before writing any, and add what is new. Tests search the texts for its "Not" words and
+  compare every README's option table with `--help`.
 - **The documentation is part of the change.** A new option, section or tool updates the
   tool's `README.md` and the root `README.md` in the same commit. A new config file comes
   with a complete `*.example.toml` that matches the demo database.
 - **Show the report.** After changing what a report looks like, render it from the demo
   database, look at it in light and dark, send the user a picture, and replace the
   screenshots it outdates in `tools/<name>/docs/`.
-- **This repository is public, the owner's house is not.** `rooms.toml`, `balancing.toml`,
-  `update.sh`, databases and rendered reports are gitignored; never commit them, or real
-  entity ids, readings or rooms taken from them. Examples and tests use the synthetic house.
+- **This repository is public, the owner's house is not.** `rooms.toml`, `runs.toml`
+  (once called `balancing.toml`), `update.sh`, databases and rendered reports are gitignored;
+  never commit them, or real entity ids, readings or rooms taken from them. Examples and
+  tests use the synthetic house.
 
 ## Commands
 

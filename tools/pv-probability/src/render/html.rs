@@ -87,7 +87,7 @@ pub fn page(analysis: &Analysis, options: &PageOptions) -> String {
         })
         .collect();
 
-    let title = format!("Solar power likelihood - {}", options.entity);
+    let title = format!("PV probability - {}", options.entity);
     let mut body = String::with_capacity(64 * 1024 + facets.iter().map(String::len).sum::<usize>());
 
     body.push_str(&metadata_list(&metadata_entries(analysis, options)));
@@ -171,7 +171,7 @@ fn metadata_entries(analysis: &Analysis, options: &PageOptions) -> Vec<(String, 
 fn legend(analysis: &Analysis, options: &PageOptions) -> String {
     let edges = color::level_edges(options.levels, options.gamma);
     let mut html =
-        String::from("<section class=\"legend\"><h2>Likelihood</h2><ul class=\"scale\">");
+        String::from("<section class=\"legend\"><h2>Probability</h2><ul class=\"scale\">");
     for (index, edge) in edges.iter().enumerate() {
         let upper = edges.get(index + 1).copied().unwrap_or(1.0);
         let _ = write!(
@@ -740,7 +740,7 @@ mod tests {
         let html = page(&analysis(Metric::Exceedance), &options());
         assert!(html.starts_with("<!doctype html>"));
         assert!(html.trim_end().ends_with("</html>"));
-        assert!(html.contains("<title>Solar power likelihood - sensor.solar_power</title>"));
+        assert!(html.contains("<title>PV probability - sensor.solar_power</title>"));
         assert!(html.contains("<style>"));
         assert!(html.contains("sensor.solar_power"));
         assert!(html.contains("statistics"));
@@ -1102,7 +1102,7 @@ mod tests {
     #[test]
     fn legend_covers_the_whole_probability_range() {
         let html = page(&analysis(Metric::Exceedance), &options());
-        assert!(html.contains("Likelihood"));
+        assert!(html.contains("<h2>Probability</h2>"));
         assert!(html.contains("class=\"swatch s0\""));
         assert!(html.contains(&format!("class=\"swatch s{}\"", color::DEFAULT_LEVELS - 1)));
         assert!(html.contains("fewer than"));

@@ -27,7 +27,7 @@ pub struct Args {
     #[command(flatten)]
     pub recorder: RecorderArgs,
 
-    /// Outdoor thermometer, e.g. sensor.outdoor_temperature.
+    /// Outside thermometer, e.g. sensor.outdoor_temperature.
     #[arg(
         long,
         value_name = "ENTITY_ID",
@@ -40,16 +40,16 @@ pub struct Args {
     #[arg(long, value_name = "FILE", required_unless_present = "list_entities")]
     pub rooms: Option<PathBuf>,
 
-    /// TOML file recording every run of the balancing: its days, the heating curve the
+    /// TOML file recording every run of the balancing: its days, the Heizkurve the
     /// boiler ran on, every room's target and what was changed.
     ///
-    /// See balancing.example.toml beside this tool's README.
+    /// See runs.example.toml beside this tool's README.
     #[arg(long, value_name = "FILE", required_unless_present = "list_entities")]
     pub runs: Option<PathBuf>,
 
     /// How far apart rooms may settle against their targets and still count as balanced,
-    /// in kelvin; also how far the coldest may sit from its target before the heating
-    /// curve should move.
+    /// in kelvin; also how far the coldest may sit from its target before the
+    /// Heizkurve should move.
     ///
     /// Cheap thermometers are accurate to a few tenths of a degree, so going much below
     /// 0.3 asks more of them than they can tell.
@@ -105,7 +105,7 @@ pub struct Config {
 }
 
 impl Args {
-    /// The outdoor thermometer. Only absent in listing mode, which clap enforces.
+    /// The outside thermometer. Only absent in listing mode, which clap enforces.
     pub fn outside_entity(&self) -> &str {
         self.outside_entity.as_deref().unwrap_or_default()
     }
@@ -150,6 +150,9 @@ impl Args {
 mod tests {
     use super::*;
 
+    use clap::CommandFactory;
+    use ha_testdb::names::{option_mismatches, out_of_line};
+
     fn parse(argv: &[&str]) -> Result<Args, clap::Error> {
         let mut all = vec!["hydronic-balancing"];
         all.extend_from_slice(argv);
@@ -165,7 +168,7 @@ mod tests {
             "--rooms",
             "rooms.toml",
             "--runs",
-            "balancing.toml",
+            "runs.toml",
         ];
         argv.extend_from_slice(extra);
         parse(&argv).expect("arguments parse")
@@ -179,7 +182,7 @@ mod tests {
         assert_eq!(args.settled_days, 3);
         assert_eq!(args.min_day_coverage, 0.9);
         assert_eq!(args.out, PathBuf::from("hydronic-balancing.html"));
-        assert_eq!(args.runs, Some(PathBuf::from("balancing.toml")));
+        assert_eq!(args.runs, Some(PathBuf::from("runs.toml")));
         assert!(args.resolve().is_ok());
     }
 
@@ -212,5 +215,19 @@ mod tests {
         assert!(args(&["--min-day-coverage", "0"]).resolve().is_err());
         assert!(args(&["--threads", "0"]).resolve().is_err());
         assert!(args(&["--tolerance", "0.3"]).resolve().is_ok());
+    }
+
+    #[test]
+    fn the_readme_lists_the_options_as_the_help_does() {
+        let help = Args::command().render_help().to_string();
+        let readme = include_str!("../README.md");
+        assert_eq!(option_mismatches(&help, "Options:", readme), [""; 0]);
+    }
+
+    #[test]
+    fn the_help_and_the_readme_use_the_names_of_the_dictionary() {
+        let help = Args::command().render_long_help().to_string();
+        assert_eq!(out_of_line(&help), [""; 0]);
+        assert_eq!(out_of_line(include_str!("../README.md")), [""; 0]);
     }
 }

@@ -159,7 +159,7 @@ pub fn coverage_section(
         }
     );
 
-    let threshold = format_duration(coverage.gap_threshold_seconds as f64);
+    let threshold = format_duration(coverage.outage_threshold_seconds as f64);
     if coverage.gaps.is_empty() {
         let _ = write!(
             html,

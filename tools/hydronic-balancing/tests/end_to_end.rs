@@ -9,6 +9,7 @@ use rusqlite::Connection;
 
 use ha_rooms::rooms::Heating;
 use ha_rooms::rooms::House;
+use ha_testdb::names::{out_of_line, visible_text};
 use ha_testdb::{
     self as testdb, BALANCING, Flavour, OUTSIDE_ENTITY, Outages, ROOMS, UNDERFLOOR, ValveSetting,
     ts,
@@ -36,7 +37,7 @@ fn the_example_runs_file_matches_the_demo_database() {
         .collect();
     assert_eq!(floors, UNDERFLOOR);
     let Runs { runs, valve } =
-        Runs::read(&manifest("balancing.example.toml"), &house).expect("the example parses");
+        Runs::read(&manifest("runs.example.toml"), &house).expect("the example parses");
     assert_eq!(valve, Valve::RaN15);
     assert_eq!(runs.len(), BALANCING.len());
     let date = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
@@ -148,7 +149,7 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     let out = scratch.path("report.html");
     let stdout = succeeded(&hydronic_balancing(
         &db,
-        &manifest("balancing.example.toml"),
+        &manifest("runs.example.toml"),
         &out,
         &[],
     ));
@@ -244,13 +245,17 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "a run with data missing is refused instead"
     );
     assert_eq!(html.matches("<svg class=\"curve-chart\"").count(), 1);
+    assert_eq!(out_of_line(&stdout), [""; 0]);
+    assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
+    let example = std::fs::read_to_string(manifest("runs.example.toml")).unwrap();
+    assert_eq!(out_of_line(&example), [""; 0]);
 
     // Read a day into the first run, the report is waiting for it, and the later runs are
     // left out.
     let early = scratch.path("early.html");
     let stdout = succeeded(&hydronic_balancing(
         &db,
-        &manifest("balancing.example.toml"),
+        &manifest("runs.example.toml"),
         &early,
         &["--to", "2025-01-09"],
     ));
@@ -268,7 +273,7 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     // The office listed as undersupplied: the living room sets the curve, which comes down
     // further, and the office is named as short of its target.
     let listed = scratch.path("listed.toml");
-    let example = std::fs::read_to_string(manifest("balancing.example.toml")).unwrap();
+    let example = std::fs::read_to_string(manifest("runs.example.toml")).unwrap();
     std::fs::write(&listed, format!("undersupplied = [\"Office\"]\n{example}")).unwrap();
     let out = scratch.path("listed.html");
     let stdout = succeeded(&hydronic_balancing(&db, &listed, &out, &[]));
@@ -341,6 +346,8 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         2
     );
     assert!(html.contains("Take a fresh copy of the database"));
+    assert_eq!(out_of_line(&stdout), [""; 0]);
+    assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
 }
 
 #[test]
@@ -350,7 +357,7 @@ fn a_broken_runs_file_is_reported_before_anything_is_read() {
     Connection::open(&db)
         .map(|conn| testdb::create_schema(&conn, Flavour::Modern))
         .unwrap();
-    let runs = scratch.path("balancing.toml");
+    let runs = scratch.path("runs.toml");
     std::fs::write(
         &runs,
         "[targets]\ndefault = 20\nAttic = 18\n\n[[run]]\nfirst_day = 2025-01-06\n\
@@ -360,6 +367,6 @@ fn a_broken_runs_file_is_reported_before_anything_is_read() {
     let output = hydronic_balancing(&db, &runs, &scratch.path("report.html"), &[]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    assert!(stderr.contains("balancing.toml"), "{stderr}");
+    assert!(stderr.contains("runs.toml"), "{stderr}");
     assert!(stderr.contains("Attic"), "{stderr}");
 }

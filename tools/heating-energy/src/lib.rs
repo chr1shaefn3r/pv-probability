@@ -2,7 +2,7 @@
 //! days, the indoor temperature of every room, and - given the heating's energy - what a
 //! degree day costs the house, its heat loss and an annual benchmark.
 //!
-//! 1. [`ha_recorder::source`] loads the outdoor thermometer and every room's, in °C.
+//! 1. [`ha_recorder::source`] loads the outside thermometer and every room's, in °C.
 //! 2. [`daily`] turns each into one time-weighted mean per local day, and says how much
 //!    of the day stands behind it.
 //! 3. [`degree`] counts heating and cooling degree days from the outside means, sums them

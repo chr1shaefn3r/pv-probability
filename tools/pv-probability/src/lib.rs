@@ -1,5 +1,5 @@
-//! Turn a Home Assistant recorder database into "flame graph" heatmaps of how much
-//! photovoltaic power is likely to be available at a given hour of the day.
+//! Turn a Home Assistant recorder database into heatmaps of how much solar
+//! power is likely to be available at a given hour of the day.
 //!
 //! The pipeline is:
 //!

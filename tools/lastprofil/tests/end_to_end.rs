@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 
 use rusqlite::Connection;
 
+use ha_testdb::names::{out_of_line, visible_text};
 use ha_testdb::{
     self as testdb, EXPORT_ENTITY, Flavour, HOUSE_ENTITY, IMPORT_ENTITY, INVERTER_ENTITY, Outages,
     ts,
@@ -213,6 +214,9 @@ fn the_report_compares_the_profile_with_h0_month_by_month() {
     assert!(out.contains("most below it in January by "), "{out}");
     assert!(out.trim_end().ends_with("lastprofil.html"), "{out}");
     assert!(out.contains("wrote lastprofil.html: "), "{out}");
+
+    assert_eq!(out_of_line(&out), [""; 0]);
+    assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
 
     // The table's months are the CSV's.
     let january: f64 = rows(&scratch.path("lastprofil.csv"))

@@ -1,8 +1,8 @@
 # energy-storage-payback-period
 
-A Home Assistant recorder database usually holds two sensors: the **power drawn from the
-grid** and the **power fed back into it**. Everything fed back is given away; everything
-drawn is paid for. A battery turns the first into the second - it stores the midday
+A Home Assistant recorder database usually holds two sensors: one for the **import** from
+the grid and one for the **export** into it. Everything exported is given away; everything
+imported is paid for. A battery turns the first into the second - it stores the midday
 surplus and returns it in the evening - so its worth is simply the grid import it avoids.
 
 ```sh
@@ -23,7 +23,7 @@ open /home/you/energy-storage-payback-period.html
 ```
 
 The report charts annual savings and payback period against battery size, names the size
-that pays back fastest and the point where further capacity stops earning its keep, and
+that pays back fastest and the point where a bigger battery stops earning its keep, and
 shows what the answer becomes at other electricity prices and other quotes. It also runs
 the sum backwards: **how cheap the installation would have to be** to pay back within
 `--target-payback-years` (5 by default).
@@ -59,7 +59,7 @@ shares](../../README.md#shared-options).
   netted off: had they been simultaneous the house would never have imported at all.
 * Savings are `avoided import x --price-per-kwh`, less `--feed-in-price` for the export the
   battery swallowed - zero by default, because the export is gifted.
-* Payback is `(--base-cost + --cost-per-kwh x capacity) / annual savings`. No price
+* Payback is `(--base-cost + --cost-per-kwh x size) / annual savings`. No price
   escalation, no degradation, no discount rate: the sensitivity block shows what moving the
   price or the quote does instead.
 * The same sum read backwards gives the **budget**: to pay back within
@@ -77,29 +77,29 @@ shares](../../README.md#shared-options).
 
 | Option | Default | What it does |
 |---|---|---|
-| `--import-entity <ID>` | required | Power sensor for energy drawn from the grid |
-| `--export-entity <ID>` | required | Power sensor for energy fed back |
-| `--price-per-kwh <P>` | `0.35` | What a kilowatt hour from the grid costs |
-| `--feed-in-price <P>` | `0` | What a kilowatt hour fed back earns |
-| `--cost-per-kwh <C>` | `500` | Installed battery cost per kWh of capacity |
-| `--base-cost <C>` | `1500` | The part of the bill that does not scale with capacity |
+| `--import-entity <ENTITY_ID>` | required | Power sensor for the import from the grid |
+| `--export-entity <ENTITY_ID>` | required | Power sensor for the export into the grid |
+| `--price-per-kwh <PRICE>` | `0.35` | What a kilowatt hour from the grid costs |
+| `--feed-in-price <PRICE>` | `0` | What an exported kilowatt hour earns |
+| `--cost-per-kwh <COST>` | `500` | Installed cost of a battery per kWh of its size |
+| `--base-cost <COST>` | `1500` | The part of the bill that does not scale with the size |
 | `--currency <SYMBOL>` | `EUR` | Currency symbol used in the report |
-| `--min-size` / `--max-size` / `--size-step` | `1` / `20` / `1` | The sizes to try, in kWh |
-| `--sizes <LIST>` | off | Exact sizes instead of the range, e.g. `5,10,13.5` |
+| `--min-size <KWH>` / `--max-size <KWH>` / `--size-step <KWH>` | `1` / `20` / `1` | The sizes to try, in kWh |
+| `--sizes <KWH>` | off | Exact sizes instead of the range, e.g. `5,10,13.5` |
 | `--round-trip <F>` | `0.9` | Round trip efficiency, charged half on each side |
-| `--usable-fraction <F>` | `0.9` | Share of the nameplate actually cycled |
-| `--max-charge-kw` / `--max-discharge-kw` | unlimited | Inverter power ceilings |
-| `--slot-minutes <M>` | `60` | Simulation slot length; must divide an hour |
+| `--usable-fraction <F>` | `0.9` | Share of its size a battery is actually cycled over |
+| `--max-charge-kw <KW>` / `--max-discharge-kw <KW>` | unlimited | Inverter power ceilings |
+| `--slot-minutes <MINUTES>` | `60` | Simulation slot length; must divide an hour |
 | `--min-slot-coverage <F>` | `0.9` | How much of a slot both sensors must have covered |
 | `--sensitivity <PCT>` | `25` | How far either side the sensitivity grid looks |
-| `--target-payback-years <Y>` | `5` | The payback period the budget is worked back from |
+| `--target-payback-years <YEARS>` | `5` | The payback period the budget is worked back from |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `energy-storage-payback-period.html` | Where to write the report |
-| `-v` | off | Print row counts, thread count and timings |
+| `-v, --verbose` | off | Print row counts, thread count and timings |
 
 Plus the [options every tool shares](../../README.md#shared-options): `--db`,
 `--list-entities`, `--source`, `--stat`, `--tz`, `--from` / `--to`, `--max-gap`, `--scale`
-and `--gap-threshold-hours`. `--help` prints both lists with the full descriptions.
+and `--outage-threshold-hours`. `--help` prints both lists with the full descriptions.
 
 ### Examples
 

@@ -1,0 +1,278 @@
+//! Holding what a user reads to `NAMING.md`, for every tool's tests.
+//!
+//! The dictionary there gives every thing one name, and beside it the words that are not
+//! used for it. [`out_of_line`] finds those words in a README, in `--help`, on the console
+//! or in a report, and [`option_mismatches`] sets a README's option table against `--help`.
+
+/// The dictionary itself, so a row added to it is held to at once.
+const NAMING: &str = include_str!("../../../NAMING.md");
+
+/// A row of the dictionary: the name, and the words not to use for it, all in lower case.
+struct Entry {
+    name: String,
+    not: Vec<String>,
+}
+
+fn dictionary() -> Vec<Entry> {
+    let entries: Vec<Entry> = NAMING
+        .lines()
+        .filter(|line| line.starts_with("| **"))
+        .map(|line| {
+            let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+            Entry {
+                name: plain(cells[0]),
+                not: cells[2]
+                    .split(',')
+                    .map(plain)
+                    .filter(|word| word != "-")
+                    .collect(),
+            }
+        })
+        .collect();
+    assert!(!entries.is_empty(), "NAMING.md has no dictionary");
+    entries
+}
+
+/// `text` in lower case on one line, without Markdown's marks.
+fn plain(text: &str) -> String {
+    text.replace(['*', '`'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Where `word`, or its plural, stands in `text` as a word of its own. A hyphen or an
+/// underscore makes it part of another: an option, an id.
+fn places(text: &str, word: &str) -> Vec<usize> {
+    let part = |character: char| character.is_alphanumeric() || "-_".contains(character);
+    text.match_indices(word)
+        .map(|(at, _)| at)
+        .filter(|at| {
+            let after = &text[at + word.len()..];
+            let after = after.strip_prefix('s').unwrap_or(after);
+            !text[..*at].ends_with(part) && !after.starts_with(part)
+        })
+        .collect()
+}
+
+/// Every word in `text` that the dictionary has another name for, with what is around it
+/// and the name to use instead.
+///
+/// A name may be explained in brackets behind it: `Heizkurve (heating curve)`.
+pub fn out_of_line(text: &str) -> Vec<String> {
+    let entries = dictionary();
+    let mut text = plain(text);
+    // A name that contains another's word, as "max gap" does, is a name all the same.
+    for entry in &entries {
+        if entries
+            .iter()
+            .flat_map(|other| &other.not)
+            .any(|word| !places(&entry.name, word).is_empty())
+        {
+            text = text.replace(&entry.name, "");
+        }
+    }
+    let mut found = Vec::new();
+    for Entry { name, not } in &entries {
+        for word in not {
+            for at in places(&text, word) {
+                let (before, after) = (&text[..at], &text[at + word.len()..]);
+                if before.ends_with(&format!("{name} (")) && after.starts_with(')') {
+                    continue;
+                }
+                let start = before.char_indices().rev().nth(39).map_or(0, |(at, _)| at);
+                let end = after
+                    .char_indices()
+                    .nth(30)
+                    .map_or(after.len(), |(at, _)| at);
+                found.push(format!(
+                    "...{}{word}{}...: say {name}",
+                    &before[start..],
+                    &after[..end]
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// What a report shows and reads out: its text and its labels, without tags and styles.
+pub fn visible_text(html: &str) -> String {
+    let mut text = String::new();
+    let mut rest = html;
+    while let Some(open) = rest.find('<') {
+        text.push_str(&rest[..open]);
+        rest = &rest[open..];
+        if rest.starts_with("<style") {
+            rest = rest.find("</style>").map_or("", |end| &rest[end..]);
+        }
+        let end = rest.find('>').map_or(rest.len(), |end| end + 1);
+        let tag = &rest[..end];
+        if let Some((_, label)) = tag.split_once("aria-label=\"") {
+            text.push(' ');
+            text.push_str(label.split('"').next().unwrap_or_default());
+            text.push(' ');
+        }
+        // Inline tags sit inside a sentence; every other ends one.
+        let inline = ["b", "strong", "em", "a", "code", "span", "tspan"];
+        let name = tag.trim_start_matches(['<', '/']);
+        let name = name.split([' ', '>']).next().unwrap_or_default();
+        if !inline.contains(&name) {
+            text.push('\n');
+        }
+        rest = &rest[end..];
+    }
+    text.push_str(rest);
+    text.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// Where the option table of `readme` and the options `help` lists under `section` differ.
+///
+/// An option is written the same in both, its short form and placeholder included; one
+/// with fixed choices lists them in place of the placeholder.
+pub fn option_mismatches(help: &str, section: &str, readme: &str) -> Vec<String> {
+    let listed: Vec<String> = help
+        .lines()
+        .skip_while(|line| *line != section)
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| line.trim().split_once("  "))
+        .map(|(option, about)| {
+            let option = option.trim_end_matches("...");
+            match about.split_once("[possible values: ") {
+                Some((_, values)) => {
+                    let values = values.trim_end_matches(']').replace(", ", "|");
+                    let name = option.split(" <").next().unwrap_or(option);
+                    format!("{name} <{values}>")
+                }
+                None => option.to_string(),
+            }
+        })
+        .filter(|option| option != "-h, --help" && option != "-V, --version")
+        .collect();
+    assert!(!listed.is_empty(), "--help has no options under {section}");
+
+    // The first cell of every row that starts with an option: one in every code span.
+    let documented: Vec<String> = readme
+        .lines()
+        .filter(|line| line.starts_with("| `-"))
+        .flat_map(|line| {
+            let row = line[2..].replace("\\|", "\u{0}");
+            let cell = row.split('|').next().unwrap_or_default().to_string();
+            cell.split('`')
+                .skip(1)
+                .step_by(2)
+                .map(|option| option.replace('\u{0}', "|"))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    let missing = listed
+        .iter()
+        .filter(|option| !documented.contains(option))
+        .map(|option| format!("missing from the README: {option}"));
+    let unknown = documented
+        .iter()
+        .filter(|option| !listed.contains(option))
+        .map(|option| format!("not in --help: {option}"));
+    missing.chain(unknown).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_the_dictionary_has_another_name_for_is_found() {
+        let found = out_of_line("The plot is a flame graph\nof the last year.");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("the plot is a flame graph of"),
+            "{found:?}"
+        );
+        assert!(found[0].ends_with("say heatmap"), "{found:?}");
+        assert_eq!(out_of_line("Two FLAME GRAPHS").len(), 1, "plural, any case");
+        assert_eq!(out_of_line("a flame\n    graph").len(), 1, "across lines");
+        assert!(out_of_line("The plot is a heatmap.").is_empty());
+    }
+
+    #[test]
+    fn a_word_inside_another_is_not_found() {
+        assert!(
+            out_of_line("sensor.outdoor_temperature").is_empty(),
+            "an id"
+        );
+        assert!(out_of_line("the underfloor heating").is_empty());
+        assert!(out_of_line("capped at `--max-gap`").is_empty(), "an option");
+        assert!(
+            out_of_line("Max gap 15 min").is_empty(),
+            "a name of its own"
+        );
+        assert_eq!(out_of_line("a gap of two days").len(), 1);
+    }
+
+    #[test]
+    fn a_name_may_be_explained_in_brackets() {
+        assert!(out_of_line("the Heizkurve (heating curve) is set").is_empty());
+        assert!(out_of_line("the **Heizkurve** (heating curve) is set").is_empty());
+        assert_eq!(out_of_line("the heating curve is set").len(), 1);
+    }
+
+    #[test]
+    fn a_report_is_read_without_its_tags_and_styles() {
+        let text = visible_text(
+            "<style>.gap { color: red }</style><p class=\"gap\">One &amp; <b>two</b></p>\
+             <svg aria-label=\"likelihood by hour\"></svg>",
+        );
+        assert!(text.contains("One & two"), "{text}");
+        assert!(text.contains("likelihood by hour"), "{text}");
+        assert!(!text.contains("gap"), "{text}");
+    }
+
+    const HELP: &str = "Usage: tool [OPTIONS]
+
+Options:
+      --group <GROUP>  By what [default: month] [possible values: month, week]
+      --min <KWH>      The smallest
+  -o, --out <FILE>     Where to
+  -v, --verbose...     Say more
+  -h, --help           Print help
+
+Reading the database:
+      --db <FILE>  A copy
+";
+
+    #[test]
+    fn a_table_that_repeats_the_help_has_no_mismatches() {
+        let readme = "| Option | Default |\n|---|---|\n| `--group <month\\|week>` | `month` |\n\
+                      | `--min <KWH>` | `1` |\n| `-o, --out <FILE>` | |\n| `-v, --verbose` | |\n";
+        assert_eq!(option_mismatches(HELP, "Options:", readme), [""; 0]);
+        let shared = "| `--db <FILE>` | required |\n";
+        assert_eq!(
+            option_mismatches(HELP, "Reading the database:", shared),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn a_table_that_differs_from_the_help_is_told_both_ways() {
+        let readme =
+            "| `--group <GROUP>` | |\n| `--min <K>` / `--gone` | |\n| `-o, --out <FILE>` | |\n";
+        assert_eq!(
+            option_mismatches(HELP, "Options:", readme),
+            [
+                "missing from the README: --group <month|week>",
+                "missing from the README: --min <KWH>",
+                "missing from the README: -v, --verbose",
+                "not in --help: --group <GROUP>",
+                "not in --help: --min <K>",
+                "not in --help: --gone",
+            ]
+        );
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "pv-probability"
-description = "Turn a Home Assistant recorder database into per-month/week solar power likelihood flame graphs"
+description = "Turn a Home Assistant recorder database into per-month/week heatmaps of how much solar power to count on"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

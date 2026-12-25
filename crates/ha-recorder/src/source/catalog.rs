@@ -266,7 +266,7 @@ pub fn closest_sensors(
 fn heading(quantity: Quantity) -> &'static str {
     match quantity {
         Quantity::Power => "Power sensors",
-        Quantity::Temperature => "Temperature sensors",
+        Quantity::Temperature => "Thermometers",
     }
 }
 
@@ -382,7 +382,7 @@ pub fn format_listing(candidates: &[Candidate], tz: Tz, limit: usize) -> String 
     out.push_str(&format_candidates(&readable(Quantity::Power), tz, limit));
     let thermometers = readable(Quantity::Temperature);
     if !thermometers.is_empty() {
-        out.push_str("\nTemperature sensors these tools can read:\n");
+        out.push_str("\nThermometers these tools can read:\n");
         out.push_str(&format_candidates(&thermometers, tz, limit));
     }
     if !energy.is_empty() {
@@ -631,7 +631,7 @@ mod tests {
             UTC,
         );
         assert!(
-            warmth.contains("Temperature sensors in this database:"),
+            warmth.contains("Thermometers in this database:"),
             "{warmth}"
         );
         assert!(
@@ -646,7 +646,7 @@ mod tests {
             UTC,
         );
         assert!(
-            none.contains("no temperature sensor with hourly statistics"),
+            none.contains("no thermometer with hourly statistics"),
             "{none}"
         );
     }
@@ -678,8 +678,8 @@ mod tests {
         let listing = format_listing(&list_statistics(&database(), None).unwrap(), UTC, 20);
         let position = |needle: &str| listing.find(needle).expect("listed");
         assert!(position("Power sensors these tools can read:") < position(ENTITY));
-        assert!(position(ENTITY) < position("Temperature sensors these tools can read:"));
-        assert!(position("Temperature sensors") < position("sensor.attic_temp"));
+        assert!(position(ENTITY) < position("Thermometers these tools can read:"));
+        assert!(position("Thermometers") < position("sensor.attic_temp"));
         assert!(position("sensor.attic_temp") < position("Energy counters"));
         assert!(position("Energy counters") < position("sensor.solar_energy"));
         assert!(

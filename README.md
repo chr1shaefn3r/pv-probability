@@ -10,10 +10,10 @@ answer one question about your home's energy as a self-contained HTML report:
 | **[`pv-probability`](tools/pv-probability/README.md)** | How much solar power can I count on, hour by hour and month by month? |
 | **[`energy-storage-payback-period`](tools/energy-storage-payback-period/README.md)** | How long would a home battery take to pay for itself? |
 | **[`heating-energy`](tools/heating-energy/README.md)** | How much heating did the weather ask for, how warm was every room kept, what does a degree day cost the house - and was a change the building or the behaviour? |
-| **[`hydronic-balancing`](tools/hydronic-balancing/README.md)** | With every valve and floor loop open, how far apart did the rooms settle - which presetting each valve and loop needs next, and where should the heating curve go? |
+| **[`hydronic-balancing`](tools/hydronic-balancing/README.md)** | With every valve and floor loop open, how far apart did the rooms settle - which presetting each valve and loop needs next, and where should the Heizkurve (heating curve) go? |
 | **[`lastprofil`](tools/lastprofil/README.md)** | When does my house use its electricity, as the hourly load profile (Lastprofil) a solar calculator takes - and how far is that from the standard profile H0? |
 
-![Monthly likelihood heatmaps from pv-probability](tools/pv-probability/docs/example-light.png)
+![Monthly probability heatmaps from pv-probability](tools/pv-probability/docs/example-light.png)
 
 Every report is one HTML file: no JavaScript, no web fonts, no network access. It follows
 your system's light/dark setting, with an Auto / Light / Dark switch in the header to
@@ -43,7 +43,7 @@ scp homeassistant.local:/config/home-assistant_v2.db ha.db
 ./target/release/heating-energy --db ha.db --tz Europe/Berlin \
   --outside-entity sensor.outdoor_temperature --rooms rooms.toml
 ./target/release/hydronic-balancing --db ha.db --tz Europe/Berlin \
-  --outside-entity sensor.outdoor_temperature --rooms rooms.toml --runs balancing.toml
+  --outside-entity sensor.outdoor_temperature --rooms rooms.toml --runs runs.toml
 ./target/release/lastprofil --db ha.db --tz Europe/Berlin \
   --consumption-entity sensor.house_power
 ```
@@ -52,7 +52,7 @@ Each finishes by printing the command that opens its report, ready to paste.
 
 No Home Assistant to hand? Generate a synthetic one, either solid or full of holes. It
 carries a solar power sensor, an energy counter, a pair of grid meters, a sensor for the
-whole house's consumption, an outdoor thermometer and one in each room of a two-storey
+whole house's consumption, an outside thermometer and one in each room of a two-storey
 house, so every tool has something to read. Its days start on 1 January 2023; 790 of them
 take in the house's hydronic balancing of January and February 2025:
 
@@ -70,7 +70,7 @@ cargo run --release -p lastprofil -- --db demo.db --consumption-entity sensor.ho
 cargo run --release -p ha-testdb --example demo_database -- demo.db 790 dense
 cargo run --release -p hydronic-balancing -- --db demo.db \
   --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml \
-  --runs tools/hydronic-balancing/balancing.example.toml
+  --runs tools/hydronic-balancing/runs.example.toml
 ```
 
 ## Finding the right entity
@@ -102,7 +102,7 @@ pv-probability --db ha.db --list-entities solar    # only ids containing "solar"
 Power sensors these tools can read:
   sensor.solar_power          W     3408 rows  2023-01-01 to 2023-06-15
 
-Temperature sensors these tools can read:
+Thermometers these tools can read:
   sensor.outdoor_temperature  °C    3408 rows  2023-01-01 to 2023-06-15
 
 Energy counters (cumulative totals - not plottable, see the README):
@@ -181,14 +181,14 @@ Every tool takes the same options for reading the database. `--help` lists them 
 | Option | Default | What it does |
 |---|---|---|
 | `--db <FILE>` | required | Copy of `home-assistant_v2.db`, opened read-only |
-| `--list-entities [FILTER]` | off | List what the database holds and exit, power sensors first |
+| `--list-entities [<FILTER>]` | off | List what the database holds and exit, power sensors first |
 | `--source <auto\|statistics\|short-term\|states>` | `auto` | Which recorder table to read |
 | `--stat <mean\|min\|max>` | `mean` | Which statistics column to use |
 | `--tz <TZ>` | machine zone | IANA timezone for hours and dates, e.g. `Europe/Berlin` |
 | `--from <YYYY-MM-DD>` / `--to <YYYY-MM-DD>` | all data | Local date window, `--to` exclusive |
 | `--max-gap <SECONDS>` | `900` | How long one raw state reading is assumed to hold |
 | `--scale <FACTOR>` | auto | Multiply readings; `kW`/`MW` and `°F`/`K` are converted automatically |
-| `--gap-threshold-hours <H>` | `24` | Outages at least this long are reported |
+| `--outage-threshold-hours <HOURS>` | `24` | Outages at least this long are reported |
 
 Each tool also takes `--threads <N>` to cap its rayon worker threads, `-o` for where to
 write the report, and `-v` for timings and row counts.
@@ -196,7 +196,7 @@ write the report, and `-v` for timings and row counts.
 ## Development
 
 ```sh
-cargo test --workspace                            # about 580 unit and integration tests
+cargo test --workspace                            # about 600 unit and integration tests
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all
 cargo test -p pv-probability                      # one tool and what it depends on
@@ -233,7 +233,8 @@ crates/
                  colour scales, number formatting
   ha-rooms/      the house the heating tools share: the rooms file, every room's daily
                  means, and a thermostat's offset taken back out of its readings
-  ha-testdb/     synthetic recorder databases for the tests (dev-only), and the demo
+  ha-testdb/     synthetic recorder databases for the tests (dev-only) and the demo, and
+                 the check that every text keeps to the names in NAMING.md
 tools/
   pv-probability/                   the heatmap tool
   energy-storage-payback-period/    the battery payback tool
@@ -269,6 +270,9 @@ workspace and never forces the shared dependencies to rebuild.
    with to `theme_stylesheet`, and end it with `coverage_section`.
 4. Test it end to end against a database from `ha-testdb`, adding whatever sensors it
    needs there, and give it a `README.md` linked from the table at the top of this one.
+5. Call things by the names in [`NAMING.md`](NAMING.md), adding what is new, and copy the two
+   naming tests at the end of another tool's `src/cli.rs`: they hold its README and its
+   `--help` to the dictionary and to each other.
 
 ## Licence
 

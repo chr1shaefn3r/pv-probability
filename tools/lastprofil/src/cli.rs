@@ -27,7 +27,7 @@ pub struct Args {
     #[arg(long, value_name = "ENTITY_ID", conflicts_with_all = ["import_entity", "export_entity", "solar_entity"])]
     pub consumption_entity: Option<String>,
 
-    /// Power sensor for energy drawn from the grid, e.g. sensor.grid_import_power.
+    /// Power sensor for the import from the grid, e.g. sensor.grid_import_power.
     #[arg(
         long,
         value_name = "ENTITY_ID",
@@ -35,7 +35,7 @@ pub struct Args {
     )]
     pub import_entity: Option<String>,
 
-    /// Power sensor for energy fed back into the grid, e.g. sensor.grid_export_power.
+    /// Power sensor for the export into the grid, e.g. sensor.grid_export_power.
     #[arg(long, value_name = "ENTITY_ID", requires = "solar_entity")]
     pub export_entity: Option<String>,
 
@@ -155,6 +155,9 @@ impl Args {
 mod tests {
     use super::*;
 
+    use clap::CommandFactory;
+    use ha_testdb::names::{option_mismatches, out_of_line};
+
     fn parse(argv: &[&str]) -> Result<Args, clap::Error> {
         let mut all = vec!["lastprofil", "--db", "ha.db"];
         all.extend_from_slice(argv);
@@ -256,5 +259,19 @@ mod tests {
             resolve(&["--csv", "x", "--out", "x"]).is_err(),
             "one would overwrite the other"
         );
+    }
+
+    #[test]
+    fn the_readme_lists_the_options_as_the_help_does() {
+        let help = Args::command().render_help().to_string();
+        let readme = include_str!("../README.md");
+        assert_eq!(option_mismatches(&help, "Options:", readme), [""; 0]);
+    }
+
+    #[test]
+    fn the_help_and_the_readme_use_the_names_of_the_dictionary() {
+        let help = Args::command().render_long_help().to_string();
+        assert_eq!(out_of_line(&help), [""; 0]);
+        assert_eq!(out_of_line(include_str!("../README.md")), [""; 0]);
     }
 }

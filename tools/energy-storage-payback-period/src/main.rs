@@ -119,7 +119,7 @@ fn run() -> Result<()> {
                 &calendar.months,
                 Grouping::Month,
                 config.recorder.tz,
-                config.recorder.gap_threshold_seconds,
+                config.recorder.outage_threshold_seconds,
             )
         },
     );
@@ -271,7 +271,7 @@ fn coverage_line(coverage: &Coverage, tz: Tz) -> String {
         coverage.observed_days,
         coverage.full_days,
         coverage.gaps.len(),
-        coverage.gap_threshold_seconds / 3_600
+        coverage.outage_threshold_seconds / 3_600
     )
 }
 

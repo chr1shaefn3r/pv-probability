@@ -105,7 +105,7 @@ fn run() -> Result<()> {
                 &grid.non_empty_facets(),
                 args.group,
                 tz,
-                config.recorder.gap_threshold_seconds,
+                config.recorder.outage_threshold_seconds,
             )
         },
     );
@@ -210,12 +210,12 @@ fn coverage_line(coverage: &Coverage, tz: Tz) -> String {
         Some(longest) => format!(
             "{} outages over {} (longest {})",
             coverage.gaps.len(),
-            format_duration(coverage.gap_threshold_seconds as f64),
+            format_duration(coverage.outage_threshold_seconds as f64),
             format_duration(longest.seconds() as f64)
         ),
         None => format!(
             "no outage over {}",
-            format_duration(coverage.gap_threshold_seconds as f64)
+            format_duration(coverage.outage_threshold_seconds as f64)
         ),
     };
     format!(

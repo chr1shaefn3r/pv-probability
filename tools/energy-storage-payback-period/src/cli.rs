@@ -21,7 +21,7 @@ pub struct Args {
     #[command(flatten)]
     pub recorder: RecorderArgs,
 
-    /// Power sensor for energy drawn from the grid, e.g. sensor.grid_import_power.
+    /// Power sensor for the import from the grid, e.g. sensor.grid_import_power.
     #[arg(
         long,
         value_name = "ENTITY_ID",
@@ -29,7 +29,7 @@ pub struct Args {
     )]
     pub import_entity: Option<String>,
 
-    /// Power sensor for energy fed back into the grid, e.g. sensor.grid_export_power.
+    /// Power sensor for the export into the grid, e.g. sensor.grid_export_power.
     #[arg(
         long,
         value_name = "ENTITY_ID",
@@ -52,15 +52,15 @@ pub struct Args {
     #[arg(long, value_name = "PRICE", default_value_t = DEFAULT_PRICE_PER_KWH)]
     pub price_per_kwh: f64,
 
-    /// What a kilowatt hour fed back earns. Zero when the export is gifted.
+    /// What an exported kilowatt hour earns. Zero when the export is gifted.
     #[arg(long, value_name = "PRICE", default_value_t = 0.0)]
     pub feed_in_price: f64,
 
-    /// Installed battery cost per kilowatt hour of capacity.
+    /// Installed cost of a battery per kilowatt hour of its size.
     #[arg(long, value_name = "COST", default_value_t = DEFAULT_COST_PER_KWH)]
     pub cost_per_kwh: f64,
 
-    /// The part of the bill that does not scale with capacity: inverter, wiring, labour.
+    /// The part of the bill that does not scale with the size: inverter, wiring, labour.
     #[arg(long, value_name = "COST", default_value_t = DEFAULT_BASE_COST)]
     pub base_cost: f64,
 
@@ -97,7 +97,7 @@ pub struct Args {
     #[arg(long, value_name = "F", default_value_t = 0.9)]
     pub round_trip: f64,
 
-    /// Share of the nameplate capacity a battery is actually cycled over.
+    /// Share of its size a battery is actually cycled over.
     #[arg(long, value_name = "F", default_value_t = 0.9)]
     pub usable_fraction: f64,
 
@@ -231,7 +231,7 @@ impl Args {
 
         let sizes = match &self.sizes {
             Some(sizes) => {
-                ensure!(!sizes.is_empty(), "--sizes needs at least one capacity");
+                ensure!(!sizes.is_empty(), "--sizes needs at least one size");
                 for size in sizes {
                     ensure!(
                         size.is_finite() && *size > 0.0,
@@ -294,9 +294,12 @@ impl Args {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use chrono_tz::Europe::Berlin;
+    use clap::CommandFactory;
     use ha_recorder::source::SourceKind;
     use ha_recorder::source::schema::ValueColumn;
+    use ha_testdb::names::{option_mismatches, out_of_line};
 
     fn parse(argv: &[&str]) -> Result<Args, clap::Error> {
         let mut all = vec!["energy-storage-payback-period"];
@@ -343,7 +346,7 @@ mod tests {
         assert_eq!(config.sizes.len(), 20);
         assert_eq!(config.sensitivity, 0.25);
         assert_eq!(config.target_payback_years, 5.0);
-        assert_eq!(config.recorder.gap_threshold_seconds, 24 * 3_600);
+        assert_eq!(config.recorder.outage_threshold_seconds, 24 * 3_600);
         assert_eq!(config.battery.capacity_kwh, 0.0, "filled in per size");
     }
 
@@ -395,7 +398,7 @@ mod tests {
         assert!(args(&["--max-gap", "0"]).resolve().is_err());
         assert!(args(&["--scale", "0"]).resolve().is_err());
         assert!(args(&["--threads", "0"]).resolve().is_err());
-        assert!(args(&["--gap-threshold-hours", "0"]).resolve().is_err());
+        assert!(args(&["--outage-threshold-hours", "0"]).resolve().is_err());
     }
 
     #[test]
@@ -445,5 +448,19 @@ mod tests {
                 .is_err()
         );
         assert!(args(&["--tz", "Mars/Olympus_Mons"]).resolve().is_err());
+    }
+
+    #[test]
+    fn the_readme_lists_the_options_as_the_help_does() {
+        let help = Args::command().render_help().to_string();
+        let readme = include_str!("../README.md");
+        assert_eq!(option_mismatches(&help, "Options:", readme), [""; 0]);
+    }
+
+    #[test]
+    fn the_help_and_the_readme_use_the_names_of_the_dictionary() {
+        let help = Args::command().render_long_help().to_string();
+        assert_eq!(out_of_line(&help), [""; 0]);
+        assert_eq!(out_of_line(include_str!("../README.md")), [""; 0]);
     }
 }

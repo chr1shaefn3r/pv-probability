@@ -57,7 +57,7 @@ impl Quantity {
     pub fn sensor_noun(self) -> &'static str {
         match self {
             Quantity::Power => "power sensor",
-            Quantity::Temperature => "temperature sensor",
+            Quantity::Temperature => "thermometer",
         }
     }
 

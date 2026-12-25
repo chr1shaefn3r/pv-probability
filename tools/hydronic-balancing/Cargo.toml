@@ -1,6 +1,6 @@
 [package]
 name = "hydronic-balancing"
-description = "Double-check a hydronic balancing done by hand from a Home Assistant recorder database: how warm every room settled against its target with every valve open, run after run, what to throttle and where the heating curve should go"
+description = "Double-check a hydronic balancing done by hand from a Home Assistant recorder database: how warm every room settled against its target with every valve open, run after run, what to throttle and where the Heizkurve (heating curve) should go"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

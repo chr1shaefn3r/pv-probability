@@ -108,7 +108,7 @@ pub struct Coverage {
     /// Holes longer than the reporting threshold, in chronological order.
     pub gaps: Vec<Gap>,
     /// The threshold those gaps were found with, in seconds.
-    pub gap_threshold_seconds: i64,
+    pub outage_threshold_seconds: i64,
     /// Facet labels with no data at all, e.g. the months never recorded.
     pub missing_facets: Vec<String>,
 }
@@ -123,7 +123,7 @@ impl Coverage {
         present_facets: &[usize],
         grouping: Grouping,
         tz: Tz,
-        gap_threshold_seconds: i64,
+        outage_threshold_seconds: i64,
     ) -> Option<Self> {
         let first_ts = samples
             .iter()
@@ -153,8 +153,8 @@ impl Coverage {
             observed_days,
             full_days,
             observed_seconds: samples.iter().map(|sample| sample.duration() as f64).sum(),
-            gaps: gaps(samples, gap_threshold_seconds),
-            gap_threshold_seconds,
+            gaps: gaps(samples, outage_threshold_seconds),
+            outage_threshold_seconds,
             missing_facets,
         })
     }

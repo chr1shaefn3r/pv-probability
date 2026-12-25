@@ -10,24 +10,24 @@ and how far apart they settle says everything:
   reach - the reference room. Every room that settles warmer than it gets throttled, the
   furthest first - a radiator at its valve, a floor at its loop on the manifold - until they
   all settle together.
-* **The level** they settle at together is what the heating curve is for. If even the
-  reference room, fully open, settles above its target, the curve gives more than the
-  rooms need; below it, too little.
+* **The level** they settle at together is what the Heizkurve (heating curve) is for. If
+  even the reference room, fully open, settles above its target, the curve gives more than
+  the rooms need; below it, too little.
 
 `hydronic-balancing` reads every room's thermometer from a Home Assistant recorder
-database over the days of each run, and says both: what to throttle, and where the heating
-curve of a Viessmann Vitotronic should go. Runs at different outside temperatures together
-tell the curve's slope as well as its level. You keep the record - the days, the curve,
-every room's target, where every valve and floor loop was set and what else was changed -
-in a [runs file](#the-runs-file) beside the rooms file, and the report reads it back run by
-run. With the settings recorded, every run also says [where to set each valve and
+database over the days of each run, and says both: what to throttle, and where the
+Heizkurve of a Viessmann Vitotronic should go. Runs at different outside temperatures
+together tell the curve's slope as well as its level. You keep the record - the days, the
+curve, every room's target, where every valve and floor loop was set and what else was
+changed - in a [runs file](#the-runs-file) beside the rooms file, and the report reads it
+back run by run. With the settings recorded, every run also says [where to set each valve and
 loop](#valve-settings) for the next one: a Danfoss RA-N presetting, a flow in l/min.
 
 ![The runs at a glance, and what the first run says: throttle the bedroom, the living room and the kitchen's floor, with the presettings and the flow to try, and lower the Niveau](docs/example-light.png)
 
 *(From the synthetic [demo database](../../README.md#quick-start) with 790 days: a
-two-storey house with radiators, and floor heating in the kitchen and the bathroom on the
-same curve, balanced over five runs in January and February 2025. Made up - but the
+two-storey house with radiators, and underfloor heating in the kitchen and the bathroom on
+the same curve, balanced over five runs in January and February 2025. Made up - but the
 reading is the real one.)*
 
 It is one of the [Home Assistant energy analyzer](../../README.md) tools: see there for
@@ -41,7 +41,7 @@ included.
 
 ```sh
 hydronic-balancing --db ha.db --outside-entity sensor.outdoor_temperature \
-  --rooms rooms.toml --runs balancing.toml --tz Europe/Berlin
+  --rooms rooms.toml --runs runs.toml --tz Europe/Berlin
 ```
 
 ```
@@ -225,7 +225,7 @@ comment = "Niveau 0 to -4, and the valves, as run 1 suggested."
 * **`first_day`** and **`last_day`**: the days the conditions held, both included. The last
   run may leave out its `last_day` while it is still going; it is then read up to the last
   day on record. Runs go in order and do not overlap.
-* **`heizkurve`**: the heating curve on the boiler for the whole run - `neigung` (0.2 to
+* **`heizkurve`**: the curve set on the boiler for the whole run - `neigung` (0.2 to
   3.5) and `niveau` (-13 to +40 K), and `raumsoll`, the normal room temperature, where it
   is not the 20 °C a Vitotronic comes set to.
 * **`[targets]`**: the temperature every room should settle at, for every run. A room is
@@ -244,7 +244,7 @@ comment = "Niveau 0 to -4, and the valves, as run 1 suggested."
 * **`valve`**: at the top of the file, the radiators' valve body - `"RA-N 15"` if left
   out.
 
-[`balancing.example.toml`](balancing.example.toml) is a complete one, matching the demo
+[`runs.example.toml`](runs.example.toml) is a complete one, matching the demo
 database. Mistakes are named rather than guessed around: an unknown key, a room the rooms
 file does not have, a room without a target, a curve no Vitotronic can be set to, runs out
 of order or overlapping, a run without a `last_day` that is not the last, a presetting
@@ -307,23 +307,24 @@ the curve. So a run is not read at all - no verdicts, and no point on the curve 
 
 The report marks such a run "Data missing" and lists what is: the days and the
 thermometers that fell short, days in a row together, the rooms never recorded, and where
-the database ends. Its day-by-day table shows the gap. On the console the run's line says
-the same, an `error:` line follows the others, and the tool exits with status 1 - after
-writing the report, so it can be read.
+the database ends. Its day-by-day table shows the missing days. On the console the run's
+line says the same, an `error:` line follows the others, and the tool exits with status 1 -
+after writing the report, so it can be read.
 
 ```
 run 3 (24 to 30 January 2025): data missing, not read - 27 Jan: Kitchen covered less than 90% of the day
 error: run 3 has data missing and is not read; the report says what is missing
 ```
 
-A gap at the start or the end of a run is fixed by moving its `first_day` or `last_day`
-past it - three days that agree are still enough - and a database that ends too soon by a
-fresh copy. A gap in the middle means repeating the run. A run still going is read up to
-the last day on record, which is not data missing; nor is a run read only up to `--to`.
+Missing days at the start or the end of a run are dropped by moving its `first_day` or
+`last_day` past them - three days that agree are still enough - and a database that ends
+too soon is replaced by a fresh copy. A day missing in the middle means repeating the run. A
+run still going is read up to the last day on record, which is not data missing; nor is a
+run read only up to `--to`.
 
-![A run with a day missing: not read, the kitchen's thermometer named, and the gap in the day-by-day table](docs/missing-light.png)
+![A run with a day missing: not read, the kitchen's thermometer named, and the missing day in the day-by-day table](docs/missing-light.png)
 
-## The heating curve
+## The Heizkurve
 
 A Vitotronic asks for a supply temperature from the outside temperature, by the formula
 commonly given for it:
@@ -346,7 +347,7 @@ Fewer give the level only: the Neigung set now, with the Niveau that meets the l
 need. Where another room settled more than the tolerance below the reference in a run, the
 report says so.
 
-![The heating curve the runs ask for, against the ones they ran on, with what each run gave and needed](docs/curve-light.png)
+![The Heizkurve the runs ask for, against the ones they ran on, with what each run gave and needed](docs/curve-light.png)
 
 Raising the Niveau and lowering it are not the only answer: a reference room needing more
 in the mild than the cold provides is a curve too steep, and lowering the Niveau to make
@@ -367,7 +368,7 @@ to note anything that did not hold:
 2. **Interior doors shut**, so a warm room cannot heat the one next to it.
 3. **No night setback.** The boiler on permanent normal heating, no reduced phases, no
    holiday programme, and no room thermostat steering it.
-4. **The heating curve as written down**, from the first day to the last.
+4. **The Heizkurve as written down**, from the first day to the last.
 5. **Windows shut, nothing else heating**: no stove, fan heater or open oven.
 6. **Steady weather**, best cold and overcast: sun through a south window warms that room
    and not the rest.
@@ -385,20 +386,20 @@ to note anything that did not hold:
 
 | Option | Default | What it does |
 |---|---|---|
-| `--outside-entity <ID>` | required | The outdoor thermometer, e.g. `sensor.outdoor_temperature` |
+| `--outside-entity <ENTITY_ID>` | required | The outside thermometer, e.g. `sensor.outdoor_temperature` |
 | `--rooms <FILE>` | required | The [rooms file](../heating-energy/README.md#the-rooms-file): floors, rooms, their thermometers, and which are heated from the floor |
 | `--runs <FILE>` | required | The [runs file](#the-runs-file): every run's days, curve, targets, valve settings and comment |
-| `--tolerance <K>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far the reference room may sit from its target before the curve should move |
-| `--settled-within <K>` | `0.4` | How far a room's daily means may stray over the days a run is read over |
+| `--tolerance <KELVIN>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far the reference room may sit from its target before the curve should move |
+| `--settled-within <KELVIN>` | `0.4` | How far a room's daily means may stray over the days a run is read over |
 | `--settled-days <N>` | `3` | How many whole days that agree a run is read over at least: 2 for a light house in a hurry, 4 for a very heavy one |
 | `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover; less is data missing, and the run is not read |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `hydronic-balancing.html` | Where to write the report |
-| `-v` | off | Print row counts, thread count and timings |
+| `-v, --verbose` | off | Print row counts, thread count and timings |
 
 Plus the [options every tool shares](../../README.md#shared-options): `--db`,
 `--list-entities`, `--source`, `--stat`, `--tz`, `--from` / `--to`, `--max-gap`, `--scale`
-and `--gap-threshold-hours`. Only the runs' days are read; `--from` and `--to` narrow them
+and `--outage-threshold-hours`. Only the runs' days are read; `--from` and `--to` narrow them
 further, and leave out a run that lies wholly outside them.
 
 Cheap thermometers are accurate to a few tenths of a degree, so a `--tolerance` much
@@ -408,7 +409,7 @@ thermometer in the same room for every run.
 
 ## Limits
 
-* **One heating curve.** Every room is read against the one curve the runs file records.
+* **One Heizkurve.** Every room is read against the one curve the runs file records.
 * **The supply the curve asks for, not the one delivered.** The tool works the supply out
   from the curve recorded for the run, not from the boiler, so a boiler that cannot reach
   it shows up as a curve that seems to give too little.

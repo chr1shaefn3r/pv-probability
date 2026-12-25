@@ -22,7 +22,7 @@
 //! cargo run --release --bin hydronic-balancing -- --db demo.db \
 //!     --outside-entity sensor.outdoor_temperature \
 //!     --rooms tools/heating-energy/rooms.example.toml \
-//!     --runs tools/hydronic-balancing/balancing.example.toml
+//!     --runs tools/hydronic-balancing/runs.example.toml
 //! ```
 
 use std::path::PathBuf;

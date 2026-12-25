@@ -10,7 +10,7 @@ use ha_recorder::{RecorderArgs, RecorderConfig};
 
 use crate::degree::{Bases, DEFAULT_COOLING_BASE, DEFAULT_HEATING_BASE};
 
-/// Count heating and cooling degree days from an outdoor thermometer in a Home Assistant
+/// Count heating and cooling degree days from an outside thermometer in a Home Assistant
 /// recorder database, beside the indoor temperature of every room.
 #[derive(Debug, Clone, Parser)]
 // Negative numbers are accepted: a base temperature below zero is unusual, but it is a
@@ -21,7 +21,7 @@ pub struct Args {
     #[command(flatten)]
     pub recorder: RecorderArgs,
 
-    /// Outdoor thermometer, e.g. sensor.outdoor_temperature.
+    /// Outside thermometer, e.g. sensor.outdoor_temperature.
     #[arg(
         long,
         value_name = "ENTITY_ID",
@@ -91,7 +91,7 @@ pub struct Config {
 }
 
 impl Args {
-    /// The outdoor thermometer. Only absent in listing mode, which clap enforces.
+    /// The outside thermometer. Only absent in listing mode, which clap enforces.
     pub fn outside_entity(&self) -> &str {
         self.outside_entity.as_deref().unwrap_or_default()
     }
@@ -139,6 +139,9 @@ impl Args {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use clap::CommandFactory;
+    use ha_testdb::names::{option_mismatches, out_of_line};
 
     fn parse(argv: &[&str]) -> Result<Args, clap::Error> {
         let mut all = vec!["heating-energy"];
@@ -215,5 +218,19 @@ mod tests {
             args(&["--rooms", "house.toml"]).rooms,
             Some(PathBuf::from("house.toml"))
         );
+    }
+
+    #[test]
+    fn the_readme_lists_the_options_as_the_help_does() {
+        let help = Args::command().render_help().to_string();
+        let readme = include_str!("../README.md");
+        assert_eq!(option_mismatches(&help, "Options:", readme), [""; 0]);
+    }
+
+    #[test]
+    fn the_help_and_the_readme_use_the_names_of_the_dictionary() {
+        let help = Args::command().render_long_help().to_string();
+        assert_eq!(out_of_line(&help), [""; 0]);
+        assert_eq!(out_of_line(include_str!("../README.md")), [""; 0]);
     }
 }

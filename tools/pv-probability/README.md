@@ -1,7 +1,7 @@
 # pv-probability
 
-Turn a Home Assistant recorder database into "flame graph" heatmaps of how much solar
-power you can actually count on, hour by hour, month by month.
+Turn a Home Assistant recorder database into heatmaps of how much solar power you can
+actually count on, hour by hour, month by month.
 
 One heatmap per month (or per ISO week). The x-axis is the hour of the day, the y-axis is
 power in configurable 50 W steps, and each cell answers a single question:
@@ -11,7 +11,7 @@ power in configurable 50 W steps, and each cell answers a single question:
 Very likely is deep red, unlikely fades to yellow, and never blank. Read a column upwards
 and the height at which the colour fades is roughly the load you can start at that hour.
 
-![Monthly likelihood heatmaps, light theme](docs/example-light.png)
+![Monthly probability heatmaps, light theme](docs/example-light.png)
 
 The report is one self-contained HTML file: no JavaScript, no web fonts, no network
 access. It follows your system's light/dark setting - with an Auto / Light / Dark switch in
@@ -74,7 +74,7 @@ than a year of history, and holes in the middle of it, are the normal case.
   the same thing for the month as a whole ("26 of 31 days").
 * **The header reports the real span and the outages in it**: how many days carry data, how
   many were recorded right through the day, how many outages longer than
-  `--gap-threshold-hours` (default 24) interrupted it, and how long the worst one was. The
+  `--outage-threshold-hours` (default 24) interrupted it, and how long the worst one was. The
   same summary goes to stdout, with every outage listed under `-v`.
 
 **What it cannot do about it**
@@ -87,7 +87,7 @@ coverage strip and the outage summary are there so you can see when it applies.
 Two knobs are worth knowing:
 
 * `--min-days 1` shows everything, however thin. `--min-days 10` is strict.
-* `--gap-threshold-hours 6` catches shorter outages. The default of 24 exists because many
+* `--outage-threshold-hours 6` catches shorter outages. The default of 24 exists because many
   inverters report `unavailable` all night, and a 14 hour nightly hole would otherwise fill
   the report with "outages". If your sensor reports 0 W at night instead, lower it.
 
@@ -106,7 +106,7 @@ Two knobs are worth knowing:
   what can I run?".
 * **Exceedance by default.** Cell = `P(watts >= the bucket's lower edge)`, computed as a
   reverse cumulative sum over the power axis and normalised by the observed time of that
-  hour. This is what gives the plot its flame shape. `--metric density` switches to
+  hour. This is why every column fades towards the top. `--metric density` switches to
   `P(watts inside the bucket)` instead, where each column sums to 100%.
 * **The exceedance axis starts one step up.** "At least 0 W" is true whenever the hour was
   observed at all, so drawing it would paint a certainty band across the night.
@@ -114,7 +114,7 @@ Two knobs are worth knowing:
   an hour backed by fewer than `--min-days` of them is hatched rather than coloured however
   many rows the recorder wrote. See [Partial history and outages](#partial-history-and-outages).
 * **Facets pool across years.** Every June in the database contributes to the June
-  heatmap; that is the point of asking about likelihood. Narrow the window with `--from` /
+  heatmap; that is the point of asking about probability. Narrow the window with `--from` /
   `--to` if you want a single season.
 
 ## The reliable window
@@ -153,7 +153,7 @@ The same sentence appears for each individual month or week, at the top of that 
 expandable table, so "when can I run this in November?" is answered in the panel itself.
 The lines printed after a run carry the overall and the seasonal figures too.
 
-* `--reliable-watts <W>` sets the power. It is rounded **up** to a bucket edge - asking
+* `--reliable-watts <WATTS>` sets the power. It is rounded **up** to a bucket edge - asking
   for 120 W with 50 W steps is answered from the "at least 150 W" row, never from the
   100 W one, which would overstate the claim - and the block says so when it rounds.
 * `--reliable-probability <P>` sets how strict "always" is. At the default of `1` a
@@ -177,26 +177,26 @@ pv-probability --db <FILE> --entity <ENTITY_ID> [OPTIONS]
 
 | Option | Default | What it does |
 |---|---|---|
-| `--entity <ID>` | required | `sensor.solar_power`; also accepted as a `statistic_id` |
+| `--entity <ENTITY_ID>` | required | `sensor.solar_power`; also accepted as a `statistic_id` |
 | `--group <month\|week>` | `month` | One heatmap per calendar month or per ISO week |
-| `--step-watts <W>` | `50` | Height of one power bucket |
-| `--max-watts <W>` | auto | Top of the power axis; everything above lands in the top bucket |
+| `--step-watts <WATTS>` | `50` | Height of one power bucket |
+| `--max-watts <WATTS>` | auto | Top of the power axis; everything above lands in the top bucket |
 | `--max-quantile <Q>` | `0.999` | Quantile used to pick the axis when `--max-watts` is absent |
 | `--metric <exceedance\|density>` | `exceedance` | Cell meaning |
 | `--min-days <N>` | `3` | Hours backed by fewer distinct days are hatched, not coloured |
-| `--reliable-watts <W>` | `100` | Power the [reliable window](#the-reliable-window) asks about |
+| `--reliable-watts <WATTS>` | `100` | Power the [reliable window](#the-reliable-window) asks about |
 | `--reliable-probability <P>` | `1` | Share of recorded time that has to reach it; `1` means always |
 | `--min-probability <P>` | `0.005` | Cells below this are left blank |
 | `--gamma <G>` | `0.6` | Ramp shaping; below 1 lifts rare-but-real cells into view |
-| `--levels <N>` | `10` | Colour steps on the likelihood scale (3-16) |
+| `--levels <N>` | `10` | Colour steps on the probability scale (3-16) |
 | `--keep-negative` | off | Keep negative readings instead of clamping them to zero |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `pv-probability.html` | Where to write the report |
-| `-v` | off | Print row counts and timings |
+| `-v, --verbose` | off | Print row counts and timings |
 
 Plus the [options every tool shares](../../README.md#shared-options): `--db`,
 `--list-entities`, `--source`, `--stat`, `--tz`, `--from` / `--to`, `--max-gap`, `--scale`
-and `--gap-threshold-hours`. `--help` prints both lists with the full descriptions.
+and `--outage-threshold-hours`. `--help` prints both lists with the full descriptions.
 
 ### Examples
 

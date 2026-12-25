@@ -60,12 +60,12 @@ pub struct RecorderArgs {
     #[arg(long, help_heading = HELP_HEADING, value_name = "TZ")]
     pub tz: Option<String>,
 
-    /// Only consider data from this local date on (YYYY-MM-DD).
-    #[arg(long, help_heading = HELP_HEADING, value_name = "DATE")]
+    /// Only consider data from this local date on.
+    #[arg(long, help_heading = HELP_HEADING, value_name = "YYYY-MM-DD")]
     pub from: Option<String>,
 
-    /// Only consider data before this local date (YYYY-MM-DD).
-    #[arg(long, help_heading = HELP_HEADING, value_name = "DATE")]
+    /// Only consider data before this local date.
+    #[arg(long, help_heading = HELP_HEADING, value_name = "YYYY-MM-DD")]
     pub to: Option<String>,
 
     /// How long a single raw state reading is assumed to stay valid, in seconds.
@@ -77,9 +77,9 @@ pub struct RecorderArgs {
     pub scale: Option<f64>,
 
     /// Report outages longer than this, in hours. The default of a full day keeps sensors
-    /// that go offline every night from filling the report with nightly "gaps".
+    /// that go offline every night from filling the report with nightly "outages".
     #[arg(long, help_heading = HELP_HEADING, value_name = "HOURS", default_value_t = 24.0)]
-    pub gap_threshold_hours: f64,
+    pub outage_threshold_hours: f64,
 }
 
 /// [`RecorderArgs`] after validation, with the timezone and the dates resolved.
@@ -91,7 +91,7 @@ pub struct RecorderConfig {
     /// Exclusive upper bound as a UTC timestamp.
     pub to: Option<i64>,
     /// Outages at least this long are reported.
-    pub gap_threshold_seconds: i64,
+    pub outage_threshold_seconds: i64,
 }
 
 impl RecorderArgs {
@@ -104,9 +104,9 @@ impl RecorderArgs {
             self.max_gap
         );
         ensure!(
-            self.gap_threshold_hours.is_finite() && self.gap_threshold_hours > 0.0,
-            "--gap-threshold-hours must be a positive number, got {}",
-            self.gap_threshold_hours
+            self.outage_threshold_hours.is_finite() && self.outage_threshold_hours > 0.0,
+            "--outage-threshold-hours must be a positive number, got {}",
+            self.outage_threshold_hours
         );
         if let Some(scale) = self.scale {
             ensure!(
@@ -136,7 +136,7 @@ impl RecorderArgs {
             tz,
             from,
             to,
-            gap_threshold_seconds: (self.gap_threshold_hours * 3_600.0).round() as i64,
+            outage_threshold_seconds: (self.outage_threshold_hours * 3_600.0).round() as i64,
         })
     }
 
@@ -207,7 +207,8 @@ impl RecorderArgs {
 mod tests {
     use super::*;
     use chrono_tz::Europe::Berlin;
-    use clap::Parser;
+    use clap::{CommandFactory, Parser};
+    use ha_testdb::names::{option_mismatches, out_of_line};
 
     use crate::timeutil::parse_ha_datetime;
 
@@ -236,12 +237,12 @@ mod tests {
         assert_eq!(args.stat, ValueColumn::Mean);
         assert_eq!(args.max_gap, 900);
         assert_eq!(args.scale, None);
-        assert_eq!(args.gap_threshold_hours, 24.0);
+        assert_eq!(args.outage_threshold_hours, 24.0);
 
         let config = args.resolve().unwrap();
         assert_eq!(config.from, None);
         assert_eq!(config.to, None);
-        assert_eq!(config.gap_threshold_seconds, 24 * 3_600);
+        assert_eq!(config.outage_threshold_seconds, 24 * 3_600);
     }
 
     #[test]
@@ -265,8 +266,8 @@ mod tests {
     fn rejects_impossible_numbers() {
         assert!(args(&["--max-gap", "0"]).resolve().is_err());
         assert!(args(&["--max-gap", "-60"]).resolve().is_err());
-        assert!(args(&["--gap-threshold-hours", "0"]).resolve().is_err());
-        assert!(args(&["--gap-threshold-hours", "-6"]).resolve().is_err());
+        assert!(args(&["--outage-threshold-hours", "0"]).resolve().is_err());
+        assert!(args(&["--outage-threshold-hours", "-6"]).resolve().is_err());
         assert!(args(&["--scale", "0"]).resolve().is_err());
         assert!(args(&["--scale", "1000"]).resolve().is_ok());
         assert!(
@@ -284,7 +285,7 @@ mod tests {
             "2024-06-21",
             "--to",
             "2024-06-22",
-            "--gap-threshold-hours",
+            "--outage-threshold-hours",
             "6",
         ])
         .resolve()
@@ -292,7 +293,7 @@ mod tests {
         assert_eq!(config.tz, Berlin);
         assert_eq!(config.from, parse_ha_datetime("2024-06-20 22:00:00"));
         assert_eq!(config.to, parse_ha_datetime("2024-06-21 22:00:00"));
-        assert_eq!(config.gap_threshold_seconds, 6 * 3_600);
+        assert_eq!(config.outage_threshold_seconds, 6 * 3_600);
     }
 
     #[test]
@@ -337,5 +338,22 @@ mod tests {
         assert_eq!(options.quantity, Quantity::Temperature);
         assert!(!options.clamp_negative);
         assert_eq!(options.tz, Berlin);
+    }
+
+    #[test]
+    fn the_root_readme_lists_the_shared_options_as_the_help_does() {
+        let help = Tool::command().render_help().to_string();
+        let readme = include_str!("../../../README.md");
+        assert_eq!(
+            option_mismatches(&help, "Reading the database:", readme),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn the_shared_options_and_the_root_readme_use_the_names_of_the_dictionary() {
+        let help = Tool::command().render_long_help().to_string();
+        assert_eq!(out_of_line(&help), [""; 0]);
+        assert_eq!(out_of_line(include_str!("../../../README.md")), [""; 0]);
     }
 }

@@ -80,10 +80,9 @@ pub fn page(sweep: &Sweep, paired: &Paired, options: &PaybackOptions) -> String 
 
 fn lede(sweep: &Sweep) -> String {
     format!(
-        "Every battery size below was replayed over the recorded history: it stores the \
-         surplus that was fed into the grid and gives it back when the house would \
-         otherwise have bought power. What it saves at {} a kilowatt hour, against what it \
-         costs to install, is its payback period.",
+        "Every battery size below was replayed over the recorded history: it stores what \
+         was exported and gives it back when the house would otherwise have imported. What it \
+         saves at {} a kilowatt hour, against what it costs to install, is its payback period.",
         format_money(sweep.economics.price_per_kwh, &sweep.economics.currency)
     )
 }
@@ -475,7 +474,7 @@ fn budget_section(sweep: &Sweep, options: &PaybackOptions) -> String {
         Some(per_kwh) => {
             let _ = write!(
                 html,
-                "<p>With the {} that does not scale with capacity paid first, that leaves \
+                "<p>With the base cost of {} paid first, that leaves \
                  <strong>{} per kWh</strong> for the {} kWh itself, against the {} per kWh \
                  this report was run with.</p>",
                 escape(&format_money(sweep.economics.base_cost, currency)),
@@ -487,7 +486,7 @@ fn budget_section(sweep: &Sweep, options: &PaybackOptions) -> String {
         None => {
             let _ = write!(
                 html,
-                "<p>The {} that does not scale with capacity is on its own more than that \
+                "<p>The base cost of {} is on its own more than that \
                  budget, so no cell price - not even zero - would get this size there. Only \
                  a cheaper installation, a dearer kilowatt hour, or a longer target can.</p>",
                 escape(&format_money(sweep.economics.base_cost, currency))
@@ -514,9 +513,9 @@ fn recommendation(sweep: &Sweep) -> String {
     let Some(best) = sweep.best_result() else {
         html.push_str(
             "<p>No battery in this sweep pays for itself. That happens when little of the \
-             energy bought from the grid could have come from the surplus fed into it - \
-             either because the two rarely swap places over a day, or because the export is \
-             too small to fill a battery worth installing.</p>",
+             import could have come from the export - either because the two rarely swap \
+             places over a day, or because the export is too small to fill a battery worth \
+             installing.</p>",
         );
         html.push_str(
             "<p>The sensitivity block below shows what a different price would do, and \
@@ -536,7 +535,7 @@ fn recommendation(sweep: &Sweep) -> String {
     );
     let _ = write!(
         html,
-        "<p>It covers {} of everything the house bought from the grid, cycling {:.0} times \
+        "<p>It covers {} of everything the house imported, cycling {:.0} times \
          a year.</p>",
         escape(&format_percent(best.import_reduction)),
         best.cycles_per_year
@@ -547,7 +546,7 @@ fn recommendation(sweep: &Sweep) -> String {
             let _ = write!(
                 html,
                 "<p>Going one step further to {} kWh adds {} a year for another {}, which on \
-                 its own takes {} to pay back - that is where extra capacity stops earning \
+                 its own takes {} to pay back - that is where a bigger battery stops earning \
                  its keep.</p>",
                 escape(&trim_capacity(next.capacity_kwh)),
                 escape(&format_money(
@@ -623,7 +622,7 @@ fn measured_section(sweep: &Sweep, paired: &Paired) -> String {
     let slot = paired.slot_seconds / 60;
     let _ = write!(
         html,
-        "<p>{} bought from the grid and {} fed back over {} slots of {} minutes, {} of \
+        "<p>{} imported and {} exported over {} slots of {} minutes, {} of \
          history in all.</p>",
         escape(&format_kwh(paired.import_kwh)),
         escape(&format_kwh(paired.export_kwh)),

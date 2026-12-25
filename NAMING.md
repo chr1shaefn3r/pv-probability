@@ -5,6 +5,11 @@ One thing has one name wherever a user meets it: the READMEs, the options and th
 writing it. Something new gets its row in the same commit, and a name that changes, changes
 everywhere at once.
 
+Tests hold the tools to this file: they search every README, `--help` and demo report for the
+words in the "Not" column, and compare the option tables with `--help`
+(`crates/ha-testdb/src/names.rs`). So a word goes into that column only if it is wrong
+wherever it stands; `-` means there is none.
+
 ## Rules
 
 - **A report is titled with its tool's name in words**: `heating-energy` writes "Heating
@@ -23,19 +28,20 @@ everywhere at once.
 
 | Name | What it is | Not |
 |---|---|---|
-| **report** | the HTML file a tool writes | page |
+| **report** | the HTML file a tool writes | - |
 | **recorder database** | the copy of `home-assistant_v2.db` a tool reads | - |
 | **History** | the block that says what the recorder covered | - |
 | **sensor** | what measures; **entity** only for its id, as in options and errors | - |
 | **thermometer** | a sensor for temperature | temperature sensor |
 | **outside** | the air around the house: `--outside-entity`, outside temperature | outdoor |
 | **outage** | time in which the recorder has no readings | gap |
+| **max gap** | how long a single raw reading is taken to hold: `--max-gap` | - |
 | **coverage** | the share of a day or slot that readings stand behind | - |
 | **timezone** | one word, as in `--tz <TZ>` | time zone |
 | **solar power** | what the solar array makes; PV only in the name `pv-probability` | photovoltaic |
-| **import** | energy drawn from the grid: `--import-entity` | bought, drawn |
-| **export** | energy fed into the grid: `--export-entity`; it earns the **feed-in price** | fed back |
-| **consumption** | all the electricity the house uses: `--consumption-entity` | load |
+| **import** | energy drawn from the grid: `--import-entity` | bought, drawn from the grid |
+| **export** | energy fed into the grid: `--export-entity`; it earns the **feed-in price** | fed back, fed into the grid |
+| **consumption** | all the electricity the house uses: `--consumption-entity` | the house's load |
 | **battery**, its **size** | the home battery and its nominal kWh: `--min-size`, `--sizes`; storage only in the tool's name | capacity |
 | **probability** | how often a power was reached: `--min-probability` | likelihood |
 | **heatmap** | the plot of probabilities by hour and power | flame graph |
@@ -46,19 +52,3 @@ everywhere at once.
 | **underfloor** | a room heated by **floor loops** rather than radiators | floor heating |
 | **setting** | where a valve or loop is set: a **presetting** for a valve, l/min for a loop | - |
 | **Lastprofil** | the hourly load profile a solar calculator takes; **H0** is the standard one | - |
-
-## Not in line yet
-
-Do not copy these. Remove a line once it is fixed.
-
-- `--gap-threshold-hours`, shared by every tool, is about outages.
-- `pv-probability` says "Solar power likelihood" and "Likelihood" in its report, and "flame
-  graph" in its README and `--help`.
-- `lastprofil`'s report is titled "Lastprofil against H0".
-- `hydronic-balancing` says both "Heizkurve" and "heating curve" in its report and README, and
-  its runs file, `--runs`, is `balancing.toml` in every example.
-- `energy-storage-payback-period` says "fed back", "bought" and "capacity" beside export,
-  import and size; `lastprofil`'s options say "fed back" and "drawn" as well.
-- "Outdoor thermometer" stands beside `--outside-entity` in the heating tools.
-- The READMEs' option tables shorten the placeholders (`<ID>`, `<P>`, `<H>`), and all but
-  `lastprofil`'s leave out `--verbose`.

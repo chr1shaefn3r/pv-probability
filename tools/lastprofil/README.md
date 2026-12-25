@@ -57,7 +57,7 @@ are worth knowing about it:
 
 * **With a home battery, use `--consumption-entity`.** The balance knows nothing of the
   battery: it would count charging it as consumption and miss what the house draws from
-  it. Most battery inverters report the house's load as a sensor of its own.
+  it. Most battery inverters report the house's consumption as a sensor of its own.
 * **An inverter that goes to sleep** reports nothing at night. Before its first reading of
   a day and after its last one it counts as making nothing. A hole between two readings,
   or a whole day without any, was not measured.
@@ -83,7 +83,7 @@ apart from the values, byte for byte the calculator's template
 The template is for **2020**, a leap year of 8,784 hours, and that is the default. If your
 calculator's template is for another year, say so with `--year`.
 
-The template names no time zone, and gives both days the clocks change 24 hours. The file
+The template names no timezone, and gives both days the clocks change 24 hours. The file
 therefore follows the clock on the wall in `--tz`, which is also the clock H0 is defined
 in. The hour repeated in autumn is the mean of both, and the one skipped in spring is
 taken from another year or averaged, like any hour that was not measured.
@@ -137,10 +137,10 @@ day laid over a holiday generally was not one.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--consumption-entity <ID>` | - | A power sensor for everything the house uses; instead of the other three |
-| `--import-entity <ID>` | - | A power sensor for what is drawn from the grid |
-| `--export-entity <ID>` | none | A power sensor for what is fed into the grid; needs `--solar-entity` |
-| `--solar-entity <ID>` | none | A power sensor for what the array makes; needs `--export-entity` |
+| `--consumption-entity <ENTITY_ID>` | - | A power sensor for everything the house uses; instead of the other three |
+| `--import-entity <ENTITY_ID>` | - | A power sensor for the import from the grid |
+| `--export-entity <ENTITY_ID>` | none | A power sensor for the export into the grid; needs `--solar-entity` |
+| `--solar-entity <ENTITY_ID>` | none | A power sensor for what the array makes; needs `--export-entity` |
 | `--year <YYYY>` | `2020` | The calendar year the calculator expects |
 | `--csv <FILE>` | `lastprofil.csv` | Where to write the profile |
 | `-o, --out <FILE>` | `lastprofil.html` | Where to write the report |

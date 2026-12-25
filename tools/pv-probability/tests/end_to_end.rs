@@ -12,6 +12,7 @@ use ha_recorder::coverage::{Coverage, possible_days_per_facet};
 use ha_recorder::model::Grouping;
 use ha_recorder::source::schema::ValueColumn;
 use ha_recorder::source::{LoadOptions, LoadedSamples, SourceKind, load};
+use ha_testdb::names::{out_of_line, visible_text};
 use ha_testdb::{self as testdb, ENTITY};
 
 use pv_probability::aggregate::{Analysis, ColumnStatus, analyse, build_grid, suggest_max_watts};
@@ -307,6 +308,7 @@ fn the_report_is_a_self_contained_html_file() {
     assert!(!html.contains("http://") && !html.contains("https://"));
     assert!(!html.contains("<script"));
     assert!(!html.contains("NaN"));
+    assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
 
     // Run length encoding has to keep the page to a sane size: without it this is well
     // over a hundred thousand rectangles.
@@ -565,7 +567,7 @@ fn a_month_with_only_a_couple_of_days_is_hatched_rather_than_coloured() {
     assert_ne!(
         midday.status,
         ColumnStatus::Sufficient,
-        "{} days must not be presented as a settled likelihood",
+        "{} days must not be presented as a settled probability",
         midday.days
     );
 

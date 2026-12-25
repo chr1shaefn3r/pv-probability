@@ -14,7 +14,7 @@ none. Summed over a month they give the weather's demand for that month - a cold
 might have 450 HDD and a mild one 250 - so a month that used twice the heat with twice the
 heating degree days was no less efficient than the other.
 
-`heating-energy` counts them from an outdoor thermometer in a Home Assistant recorder
+`heating-energy` counts them from an outside thermometer in a Home Assistant recorder
 database, per month or per ISO week and per year, and shows beside them how warm every
 room and floor was kept over the same days. Given the heating's energy as a running total,
 it also works out [what one degree day costs the house](#heating-energy-and-efficiency),
@@ -390,20 +390,20 @@ readings it found. Its units may be kWh, Wh or MWh.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--outside-entity <ID>` | required | The outdoor thermometer, e.g. `sensor.outdoor_temperature` |
+| `--outside-entity <ENTITY_ID>` | required | The outside thermometer, e.g. `sensor.outdoor_temperature` |
 | `--rooms <FILE>` | none | The [rooms file](#the-rooms-file): floors, rooms, their thermometers and floor areas |
-| `--energy-entity <ID>` | none | The [heating's energy as a running total](#heating-energy-and-efficiency) in kWh, read on the last day of every month |
-| `--heating-base <°C>` | `15` | Outside temperature above which a day needs no heating |
-| `--cooling-base <°C>` | `21` | Outside temperature above which a day needs cooling; not below the heating base |
+| `--energy-entity <ENTITY_ID>` | none | The [heating's energy as a running total](#heating-energy-and-efficiency) in kWh, read on the last day of every month |
+| `--heating-base <CELSIUS>` | `15` | Outside temperature above which a day needs no heating |
+| `--cooling-base <CELSIUS>` | `21` | Outside temperature above which a day needs cooling; not below the heating base |
 | `--group <month\|week>` | `month` | Sum per calendar month or per ISO week |
 | `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover for the day to count |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `heating-energy.html` | Where to write the report |
-| `-v` | off | Print row counts, thread count and timings |
+| `-v, --verbose` | off | Print row counts, thread count and timings |
 
 Plus the [options every tool shares](../../README.md#shared-options): `--db`,
 `--list-entities`, `--source`, `--stat`, `--tz`, `--from` / `--to`, `--max-gap`, `--scale`
-and `--gap-threshold-hours`. `--help` prints both lists with the full descriptions.
+and `--outage-threshold-hours`. `--help` prints both lists with the full descriptions.
 
 ### Examples
 

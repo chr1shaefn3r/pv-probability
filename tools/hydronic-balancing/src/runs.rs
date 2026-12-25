@@ -809,7 +809,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_says_which() {
-        let error = Runs::read(Path::new("/nonexistent/balancing.toml"), &house()).unwrap_err();
-        assert!(format!("{error:#}").contains("/nonexistent/balancing.toml"));
+        let error = Runs::read(Path::new("/nonexistent/runs.toml"), &house()).unwrap_err();
+        assert!(format!("{error:#}").contains("/nonexistent/runs.toml"));
     }
 }

@@ -3,10 +3,13 @@
 //! Home Assistant is deliberately never contacted by any test in this workspace, so every
 //! reader is exercised against databases created here instead: one shaped like a current
 //! recorder schema, one shaped like a pre-2023 schema, and multi-year synthetic histories
-//! for the end-to-end tests and the demo database.
+//! for the end-to-end tests and the demo database. [`names`] holds what a user reads to
+//! the dictionary in `NAMING.md`.
 //!
 //! This crate depends on nothing else in the workspace, so every other crate can take it
 //! as a dev-dependency without a cycle.
+
+pub mod names;
 
 use rusqlite::Connection;
 
@@ -21,7 +24,7 @@ pub const EXPORT_ENTITY: &str = "sensor.grid_export_power";
 pub const INVERTER_ENTITY: &str = "sensor.inverter_power";
 pub const HOUSE_ENTITY: &str = "sensor.house_power";
 
-/// The outdoor thermometer the heating tool reads.
+/// The outside thermometer the heating tool reads.
 pub const OUTSIDE_ENTITY: &str = "sensor.outdoor_temperature";
 
 /// The synthetic house: floor, room, its thermometer, and the temperature it is heated to.
@@ -981,8 +984,8 @@ fn balancing_windows(end_ts: i64) -> Vec<(i64, i64, BalancingRun)> {
         .collect()
 }
 
-/// Write the outdoor thermometer and every room in [`ROOMS`] as hourly means in °C, and
-/// return the outdoor thermometer's `metadata_id`.
+/// Write the outside thermometer and every room in [`ROOMS`] as hourly means in °C, and
+/// return the outside thermometer's `metadata_id`.
 ///
 /// The weather is a slow random walk around the season, so mild and cold spells last a
 /// few days rather than flipping every midnight.

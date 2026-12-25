@@ -10,7 +10,7 @@ use ha_recorder::timeutil::DayNumber;
 /// Whether a cell states "at least this much power" or "exactly this much power".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Metric {
-    /// `P(watts >= bucket lower edge)` — the default, and what makes the plot a flame.
+    /// `P(watts >= bucket lower edge)` — the default, fading towards the top.
     Exceedance,
     /// `P(bucket lower edge <= watts < upper edge)`.
     Density,

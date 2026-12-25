@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use ha_recorder::Quantity;
 use ha_recorder::source::schema::ValueColumn;
 use ha_recorder::source::{LoadOptions, SourceKind, load};
+use ha_testdb::names::{out_of_line, visible_text};
 use ha_testdb::{self as testdb, EXPORT_ENTITY, IMPORT_ENTITY};
 
 use energy_storage_payback_period::pair::{Paired, pair};
@@ -320,6 +321,7 @@ fn the_report_is_a_self_contained_html_file() {
     assert!(!html.contains("http://") && !html.contains("https://"));
     assert!(!html.contains("<script"));
     assert!(!html.contains("NaN"));
+    assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
     assert!(
         html.len() < 1024 * 1024,
         "report grew to {} bytes",

@@ -11,6 +11,7 @@ use ha_recorder::Quantity;
 use ha_recorder::model::Grouping;
 use ha_recorder::source::schema::ValueColumn;
 use ha_recorder::source::{LoadOptions, SourceKind, load};
+use ha_testdb::names::{out_of_line, visible_text};
 use ha_testdb::{self as testdb, Flavour, OUTSIDE_ENTITY, Outages, ROOMS, ts};
 
 use heating_energy::daily::{daily_means, room_days};
@@ -306,6 +307,10 @@ fn the_binary_writes_a_report_and_sums_it_up() {
     let html = std::fs::read_to_string(&out).unwrap();
     assert!(html.contains("Living room"));
     assert!(html.contains("<svg class=\"degree-chart\""));
+    assert_eq!(out_of_line(&stdout), [""; 0]);
+    assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
+    let example = std::fs::read_to_string(&rooms).unwrap();
+    assert_eq!(out_of_line(&example), [""; 0]);
 }
 
 #[test]
@@ -335,10 +340,7 @@ fn a_room_given_a_power_sensor_is_named_in_the_error() {
     assert!(!output.status.success());
     assert!(stderr.contains("Cellar / Boiler room"), "{stderr}");
     assert!(stderr.contains("measures power"), "{stderr}");
-    assert!(
-        stderr.contains("Temperature sensors in this database"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("Thermometers in this database"), "{stderr}");
 }
 
 #[test]

@@ -7,4 +7,5 @@
 *.db-shm
 update.sh
 rooms.toml
+runs.toml
 balancing.toml

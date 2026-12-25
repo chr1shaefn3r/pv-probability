@@ -47,7 +47,7 @@ pub fn page(comparison: &Comparison, options: &ReportOptions) -> String {
 
     document(
         &Shell {
-            title: "Lastprofil against H0",
+            title: "Lastprofil",
             lede: &format!(
                 "What this house uses in every month of the year, beside what the standard \
                  load profile H0 has a household use that comes to the same {:.0} kWh. H0 is \
@@ -612,7 +612,7 @@ mod tests {
         let html = report();
         assert!(html.starts_with("<!doctype html>"));
         assert!(html.trim_end().ends_with("</html>"));
-        assert!(html.contains("<title>Lastprofil against H0</title>"));
+        assert!(html.contains("<title>Lastprofil</title>"));
         assert!(html.contains("sensor.import + sensor.solar - sensor.export"));
         assert!(
             html.contains("4392 kWh"),

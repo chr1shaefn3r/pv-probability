@@ -1,4 +1,4 @@
-//! The likelihood colour scale.
+//! The probability colour scale.
 //!
 //! Probabilities are quantised into a small number of levels and drawn from a
 //! semantic heat ramp: unlikely readings are yellow and recede towards the page, likely
@@ -34,7 +34,7 @@ pub const COVERAGE_LEVELS: usize = 5;
 /// How much of a facet's calendar an hour was observed on, for a light surface.
 ///
 /// Deliberately neutral grey: coverage is a second, secondary encoding sitting under the
-/// same plot as the likelihood heat, and a hue there would read as another probability.
+/// same plot as the probability heat, and a hue there would read as another probability.
 pub const COVERAGE_LIGHT: [&str; COVERAGE_LEVELS] =
     ["#e8e7e0", "#d3d2c8", "#b9b8ac", "#9d9b8f", "#7e7c72"];
 
@@ -198,7 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn the_light_ramp_darkens_as_likelihood_rises() {
+    fn the_light_ramp_darkens_as_probability_rises() {
         let ramp = ramp(DEFAULT_LEVELS, false);
         for pair in ramp.windows(2) {
             assert!(
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn the_dark_ramp_brightens_as_likelihood_rises() {
+    fn the_dark_ramp_brightens_as_probability_rises() {
         // On a dark surface the scale has to run the other way so that likely cells are
         // the ones standing out from the page.
         let ramp = ramp(DEFAULT_LEVELS, true);
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn the_coverage_ramp_stays_far_less_saturated_than_the_heat_ramp() {
         // Coverage sits directly under the heatmap, so it must never read as another
-        // likelihood. These are the palette's warm greys: a hint of warmth, no hue.
+        // probability. These are the palette's warm greys: a hint of warmth, no hue.
         let coverage_max = COVERAGE_LIGHT
             .iter()
             .chain(COVERAGE_DARK.iter())

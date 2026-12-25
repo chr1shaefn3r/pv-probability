@@ -80,7 +80,7 @@ pub struct Args {
     #[arg(long, value_name = "G", default_value_t = 0.6)]
     pub gamma: f64,
 
-    /// Number of colour steps on the likelihood scale.
+    /// Number of colour steps on the probability scale.
     #[arg(long, value_name = "N", default_value_t = color::DEFAULT_LEVELS)]
     pub levels: usize,
 
@@ -186,7 +186,10 @@ impl Args {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use chrono_tz::Europe::Berlin;
+    use clap::CommandFactory;
+    use ha_testdb::names::{option_mismatches, out_of_line};
 
     use ha_recorder::source::SourceKind;
     use ha_recorder::source::schema::ValueColumn;
@@ -220,7 +223,7 @@ mod tests {
         assert_eq!(args.recorder.stat, ValueColumn::Mean);
         assert_eq!(args.recorder.max_gap, 900);
         assert_eq!(args.min_days, 3);
-        assert_eq!(args.recorder.gap_threshold_hours, 24.0);
+        assert_eq!(args.recorder.outage_threshold_hours, 24.0);
         assert_eq!(args.reliable_watts, 100.0);
         assert_eq!(
             args.reliable_probability, 1.0,
@@ -233,7 +236,7 @@ mod tests {
         assert!(config.clamp_negative);
         assert_eq!(config.recorder.from, None);
         assert_eq!(config.recorder.to, None);
-        assert_eq!(config.recorder.gap_threshold_seconds, 24 * 3_600);
+        assert_eq!(config.recorder.outage_threshold_seconds, 24 * 3_600);
     }
 
     #[test]
@@ -305,8 +308,8 @@ mod tests {
         assert!(args(&["--max-gap", "0"]).resolve().is_err());
         assert!(args(&["--levels", "2"]).resolve().is_err());
         assert!(args(&["--levels", "17"]).resolve().is_err());
-        assert!(args(&["--gap-threshold-hours", "0"]).resolve().is_err());
-        assert!(args(&["--gap-threshold-hours", "-6"]).resolve().is_err());
+        assert!(args(&["--outage-threshold-hours", "0"]).resolve().is_err());
+        assert!(args(&["--outage-threshold-hours", "-6"]).resolve().is_err());
         assert!(args(&["--reliable-watts", "0"]).resolve().is_err());
         assert!(args(&["--reliable-watts", "-100"]).resolve().is_err());
         assert!(args(&["--reliable-probability", "0"]).resolve().is_err());
@@ -334,11 +337,11 @@ mod tests {
             "certainty is a legitimate thing to ask for"
         );
         assert_eq!(
-            args(&["--gap-threshold-hours", "6"])
+            args(&["--outage-threshold-hours", "6"])
                 .resolve()
                 .unwrap()
                 .recorder
-                .gap_threshold_seconds,
+                .outage_threshold_seconds,
             6 * 3_600
         );
         // A day count of zero is legitimate: it means "show me everything".
@@ -384,5 +387,19 @@ mod tests {
     #[test]
     fn keep_negative_disables_clamping() {
         assert!(!args(&["--keep-negative"]).resolve().unwrap().clamp_negative);
+    }
+
+    #[test]
+    fn the_readme_lists_the_options_as_the_help_does() {
+        let help = Args::command().render_help().to_string();
+        let readme = include_str!("../README.md");
+        assert_eq!(option_mismatches(&help, "Options:", readme), [""; 0]);
+    }
+
+    #[test]
+    fn the_help_and_the_readme_use_the_names_of_the_dictionary() {
+        let help = Args::command().render_long_help().to_string();
+        assert_eq!(out_of_line(&help), [""; 0]);
+        assert_eq!(out_of_line(include_str!("../README.md")), [""; 0]);
     }
 }

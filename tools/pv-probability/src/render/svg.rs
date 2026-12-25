@@ -153,7 +153,7 @@ pub fn facet_svg(facet: &Facet, buckets: &BucketSpec, options: &SvgOptions) -> S
     let _ = write!(
         svg,
         "<svg class=\"facet-plot\" viewBox=\"0 0 {width:.0} {height:.0}\" \
-         role=\"img\" aria-label=\"{}: likelihood of solar power by hour of day\" \
+         role=\"img\" aria-label=\"{}: probability of solar power by hour of day\" \
          preserveAspectRatio=\"xMidYMid meet\">",
         escape(&facet.label)
     );
@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(svg.matches("class=\"thin-data\"").count(), 24);
         assert!(svg.contains("too thin to trust"));
         assert!(svg.contains("only 2 of 30 days"));
-        assert_eq!(cell_rects(&svg), 0, "no likelihood may be drawn");
+        assert_eq!(cell_rects(&svg), 0, "no probability may be drawn");
     }
 
     #[test]
@@ -605,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn run_titles_describe_power_and_likelihood() {
+    fn run_titles_describe_power_and_probability() {
         let buckets = BucketSpec::new(500.0, 2_000.0).unwrap();
         let facet = facet_from(vec![vec![1.0, 0.62, 0.62, 0.05, 0.0]; 24], true);
 
