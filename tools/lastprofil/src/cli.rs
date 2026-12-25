@@ -55,6 +55,10 @@ pub struct Args {
     #[arg(long, value_name = "FILE", default_value = "lastprofil.csv")]
     pub csv: PathBuf,
 
+    /// Where to write the HTML report that compares it with H0.
+    #[arg(long, short, value_name = "FILE", default_value = "lastprofil.html")]
+    pub out: PathBuf,
+
     /// Print timings and row counts while working.
     #[arg(long, short, action = clap::ArgAction::Count)]
     pub verbose: u8,
@@ -115,6 +119,11 @@ impl Args {
             "--year must have four digits, got {}",
             self.year
         );
+        ensure!(
+            self.csv != self.out,
+            "--csv and --out must be two different files, got {} for both",
+            self.csv.display()
+        );
         if let Some(threads) = self.threads {
             ensure!(threads > 0, "--threads must be at least 1");
         }
@@ -165,6 +174,7 @@ mod tests {
         let args = parse(&["--consumption-entity", "sensor.house"]).unwrap();
         assert_eq!(args.year, 2020);
         assert_eq!(args.csv, PathBuf::from("lastprofil.csv"));
+        assert_eq!(args.out, PathBuf::from("lastprofil.html"));
         assert_eq!(args.threads, None);
     }
 
@@ -242,5 +252,9 @@ mod tests {
         assert!(resolve(&["--year", "20200"]).is_err());
         assert!(resolve(&["--threads", "0"]).is_err());
         assert!(resolve(&["--max-gap", "0"]).is_err());
+        assert!(
+            resolve(&["--csv", "x", "--out", "x"]).is_err(),
+            "one would overwrite the other"
+        );
     }
 }

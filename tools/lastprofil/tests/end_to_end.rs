@@ -201,6 +201,50 @@ fn an_hour_of_the_day_that_was_never_recorded_is_an_error() {
 }
 
 #[test]
+fn the_report_compares_the_profile_with_h0_month_by_month() {
+    let scratch = Scratch::new("report");
+    let db = scratch.household(400, &Outages::none());
+    let out = stdout(&scratch.run(&db, &METERS));
+    let html = std::fs::read_to_string(scratch.path("lastprofil.html")).expect("the report");
+
+    // The synthetic house knows no seasons, so H0 has it use more in winter, less in summer.
+    assert!(out.contains("against H0 at the same "), "{out}");
+    assert!(out.contains("most above it in "), "{out}");
+    assert!(out.contains("most below it in January by "), "{out}");
+    assert!(out.trim_end().ends_with("lastprofil.html"), "{out}");
+    assert!(out.contains("wrote lastprofil.html: "), "{out}");
+
+    // The table's months are the CSV's.
+    let january: f64 = rows(&scratch.path("lastprofil.csv"))
+        .iter()
+        .filter(|(hour, _)| hour.starts_with("202001"))
+        .filter_map(|(_, value)| *value)
+        .sum();
+    assert!(
+        html.contains(&format!(
+            "<tr><th scope=\"row\">January</th><td>{:.0} kWh</td>",
+            january / 1_000.0
+        )),
+        "{january} Wh in January"
+    );
+    assert!(html.contains("<h2>History</h2>"));
+    assert!(html.contains("2024-01-01 to 2025-02-03"));
+}
+
+#[test]
+fn a_house_that_used_nothing_cannot_be_compared() {
+    let scratch = Scratch::new("nothing");
+    let db = scratch.household(10, &Outages::none());
+    let conn = Connection::open(&db).unwrap();
+    conn.execute("UPDATE statistics SET mean = 0", []).unwrap();
+    drop(conn);
+    let output = scratch.run(&db, &["--consumption-entity", HOUSE_ENTITY]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("used nothing"), "{error}");
+}
+
+#[test]
 fn a_wrong_sensor_is_explained_before_anything_is_written() {
     let scratch = Scratch::new("wrong");
     let db = scratch.household(10, &Outages::none());

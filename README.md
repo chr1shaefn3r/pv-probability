@@ -11,6 +11,7 @@ answer one question about your home's energy as a self-contained HTML report:
 | **[`energy-storage-payback-period`](tools/energy-storage-payback-period/README.md)** | How long would a home battery take to pay for itself? |
 | **[`heating-energy`](tools/heating-energy/README.md)** | How much heating did the weather ask for, how warm was every room kept, what does a degree day cost the house - and was a change the building or the behaviour? |
 | **[`hydronic-balancing`](tools/hydronic-balancing/README.md)** | With every valve and floor loop open, how far apart did the rooms settle - which presetting each valve and loop needs next, and where should the heating curve go? |
+| **[`lastprofil`](tools/lastprofil/README.md)** | When does my house use its electricity, as the hourly load profile (Lastprofil) a solar calculator takes - and how far is that from the standard profile H0? |
 
 ![Monthly likelihood heatmaps from pv-probability](tools/pv-probability/docs/example-light.png)
 
@@ -22,7 +23,9 @@ says what the recorder really covered - how many days, how many outages, the wor
 `hydronic-balancing` reads a few chosen days instead, and refuses a run with any of them
 missing.
 
-Nothing is ever sent anywhere: the tools are local CLIs that read SQLite and write HTML.
+`lastprofil` writes the profile itself as well, as the CSV file the calculator takes.
+
+Nothing is ever sent anywhere: the tools are local CLIs that read SQLite and write files.
 
 ## Quick start
 
@@ -41,15 +44,17 @@ scp homeassistant.local:/config/home-assistant_v2.db ha.db
   --outside-entity sensor.outdoor_temperature --rooms rooms.toml
 ./target/release/hydronic-balancing --db ha.db --tz Europe/Berlin \
   --outside-entity sensor.outdoor_temperature --rooms rooms.toml --runs balancing.toml
+./target/release/lastprofil --db ha.db --tz Europe/Berlin \
+  --consumption-entity sensor.house_power
 ```
 
 Each finishes by printing the command that opens its report, ready to paste.
 
 No Home Assistant to hand? Generate a synthetic one, either solid or full of holes. It
-carries a solar power sensor, an energy counter, a pair of grid meters, an outdoor
-thermometer and one in each room of a two-storey house, so every tool has something to
-read. Its days start on 1 January 2023; 790 of them take in the house's hydronic
-balancing of January and February 2025:
+carries a solar power sensor, an energy counter, a pair of grid meters, a sensor for the
+whole house's consumption, an outdoor thermometer and one in each room of a two-storey
+house, so every tool has something to read. Its days start on 1 January 2023; 790 of them
+take in the house's hydronic balancing of January and February 2025:
 
 ```sh
 cargo run --release -p ha-testdb --example demo_database -- demo.db 730 dense
@@ -60,6 +65,8 @@ cargo run --release -p energy-storage-payback-period -- --db demo.db \
   --import-entity sensor.grid_import_power --export-entity sensor.grid_export_power
 cargo run --release -p heating-energy -- --db demo.db \
   --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml
+cargo run --release -p lastprofil -- --db demo.db --consumption-entity sensor.house_power \
+  --tz Europe/Berlin
 cargo run --release -p ha-testdb --example demo_database -- demo.db 790 dense
 cargo run --release -p hydronic-balancing -- --db demo.db \
   --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml \
@@ -68,9 +75,9 @@ cargo run --release -p hydronic-balancing -- --db demo.db \
 
 ## Finding the right entity
 
-The tools read **measurements**: a power sensor for the solar and battery tools,
-thermometers for the heating ones. Home Assistant usually exposes **two** sensors per
-metered device, and only one of them is any use here:
+The tools read **measurements**: power sensors for the solar, battery and load
+profile tools, thermometers for the heating ones. Home Assistant usually exposes **two**
+sensors per metered device, and only one of them is any use here:
 
 | Sensor | Unit | `state_class` | What it holds | Readable |
 |---|---|---|---|---|
@@ -189,7 +196,7 @@ write the report, and `-v` for timings and row counts.
 ## Development
 
 ```sh
-cargo test --workspace                            # about 400 unit and integration tests
+cargo test --workspace                            # about 580 unit and integration tests
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo fmt --all
 cargo test -p pv-probability                      # one tool and what it depends on
@@ -232,6 +239,7 @@ tools/
   energy-storage-payback-period/    the battery payback tool
   heating-energy/                   the degree day tool
   hydronic-balancing/               the balancing tool
+  lastprofil/                       the load profile tool
 ```
 
 Dependencies only point one way: each tool depends on `ha-report` and `ha-recorder`,

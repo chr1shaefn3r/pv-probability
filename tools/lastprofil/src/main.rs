@@ -1,5 +1,6 @@
 //! Write a house's own load profile as the CSV a German solar calculator takes in place of
-//! the standard profile H0, from a Home Assistant recorder database.
+//! the standard profile H0, from a Home Assistant recorder database, and a report that
+//! compares the two.
 
 use std::fs;
 use std::time::Instant;
@@ -13,11 +14,13 @@ use ha_recorder::Quantity;
 use ha_recorder::coverage::Coverage;
 use ha_recorder::model::Grouping;
 use ha_recorder::source;
-use ha_report::format_percent;
+use ha_report::{format_percent, open_command};
 
 use lastprofil::cli::{Args, Config, Entities};
+use lastprofil::compare::Comparison;
 use lastprofil::csv;
 use lastprofil::hours::{Consumption, Meters, SensorHours, sensor_hours};
+use lastprofil::report::{ReportOptions, format_share, month_name, page};
 use lastprofil::year::Profile;
 
 fn main() {
@@ -50,7 +53,8 @@ fn run() -> Result<()> {
         return Ok(());
     }
 
-    let consumption = Consumption::measure(&read_meters(&args, &config)?);
+    let (meters, sources) = read_meters(&args, &config)?;
+    let consumption = Consumption::measure(&meters);
     ensure!(
         !consumption.hours.is_empty(),
         "{} never recorded the same hour, so there is nothing to work the consumption out \
@@ -75,8 +79,31 @@ fn run() -> Result<()> {
             hours.join(", ")
         );
     }
+    ensure!(
+        profile.total_kwh() > 0.0,
+        "by {} the house used nothing at all, so there is no profile to write",
+        config.entities.balance()
+    );
+    let comparison = Comparison::new(&profile);
+    let coverage = describe_coverage(&consumption, &config);
+    let html = page(
+        &comparison,
+        &ReportOptions {
+            balance: config.entities.balance(),
+            metadata: vec![
+                ("Source".to_string(), sources.join(", ")),
+                ("Timezone".to_string(), tz.to_string()),
+                ("Profile".to_string(), args.csv.display().to_string()),
+            ],
+            coverage: coverage.clone(),
+            tz,
+        },
+    );
+
     fs::write(&args.csv, csv::write(&profile))
         .with_context(|| format!("failed to write {}", args.csv.display()))?;
+    fs::write(&args.out, &html)
+        .with_context(|| format!("failed to write {}", args.out.display()))?;
 
     println!(
         "wrote {}: {} hours of {}, {:.0} kWh in all",
@@ -87,6 +114,7 @@ fn run() -> Result<()> {
     );
     println!("consumption is {}", config.entities.balance());
     println!("{}", filled_line(&profile));
+    println!("{}", h0_line(&comparison));
     if consumption.below_zero_hours > 0 {
         println!(
             "note: {} of {} measured hours balanced below zero, by {:.1} kWh in all, and count \
@@ -97,10 +125,45 @@ fn run() -> Result<()> {
             consumption.below_zero_kwh
         );
     }
-    if let Some(coverage) = describe_coverage(&consumption, &config) {
-        println!("{}", coverage_line(&coverage, tz));
+    if let Some(coverage) = &coverage {
+        println!("{}", coverage_line(coverage, tz));
     }
+    println!(
+        "wrote {}: the comparison with H0, {:.0} kB, {:.2?}",
+        args.out.display(),
+        html.len() as f64 / 1024.0,
+        started.elapsed()
+    );
+
+    // The last line is the one worth copying.
+    println!("\n{}", open_command(&args.out));
     Ok(())
+}
+
+/// Where the house and H0 part ways the most.
+fn h0_line(comparison: &Comparison) -> String {
+    let mut parts = Vec::new();
+    for (direction, month) in [
+        ("above", comparison.furthest_above()),
+        ("below", comparison.furthest_below()),
+    ] {
+        if let Some(month) = month {
+            parts.push(format!(
+                "most {direction} it in {} by {:.0} kWh ({})",
+                month_name(month),
+                month.difference_kwh().abs(),
+                format_share(month.difference_share())
+            ));
+        }
+    }
+    if parts.is_empty() {
+        parts.push("no month was measured well enough to tell them apart".to_string());
+    }
+    format!(
+        "against H0 at the same {:.0} kWh: {}",
+        comparison.total_kwh,
+        parts.join(", ")
+    )
 }
 
 /// How much of the year was measured, and how much is an average.
@@ -114,17 +177,25 @@ fn filled_line(profile: &Profile) -> String {
     )
 }
 
-/// Read every sensor on a connection of its own, in parallel, and average it by the hour.
-fn read_meters(args: &Args, config: &Config) -> Result<Meters> {
-    let sensors: Vec<Result<SensorHours>> = config
+/// Read every sensor on a connection of its own, in parallel, and average it by the hour;
+/// with them, the recorder tables they came from.
+fn read_meters(args: &Args, config: &Config) -> Result<(Meters, Vec<String>)> {
+    let sensors: Vec<Result<(SensorHours, String)>> = config
         .entities
         .all()
         .par_iter()
         .map(|entity| read_sensor(args, config, entity))
         .collect();
-    let mut sensors = sensors.into_iter().collect::<Result<Vec<_>>>()?.into_iter();
+    let (sensors, mut sources): (Vec<_>, Vec<_>) = sensors
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .unzip();
+    sources.sort();
+    sources.dedup();
+    let mut sensors = sensors.into_iter();
     let mut next = || sensors.next().expect("one sensor read per entity");
-    Ok(match config.entities {
+    let meters = match config.entities {
         Entities::House(_) => Meters::House(next()),
         Entities::Grid { .. } => Meters::Grid { import: next() },
         Entities::Solar { .. } => {
@@ -135,10 +206,11 @@ fn read_meters(args: &Args, config: &Config) -> Result<Meters> {
                 solar,
             }
         }
-    })
+    };
+    Ok((meters, sources))
 }
 
-fn read_sensor(args: &Args, config: &Config, entity: &str) -> Result<SensorHours> {
+fn read_sensor(args: &Args, config: &Config, entity: &str) -> Result<(SensorHours, String)> {
     let conn = source::open_database(&args.recorder.db)?;
     // None of these can run backwards: a reading below zero is noise.
     let options = args
@@ -159,7 +231,10 @@ fn read_sensor(args: &Args, config: &Config, entity: &str) -> Result<SensorHours
             loaded.rows, loaded.source
         );
     }
-    Ok(sensor_hours(&loaded.samples, config.recorder.tz))
+    Ok((
+        sensor_hours(&loaded.samples, config.recorder.tz),
+        loaded.source.to_string(),
+    ))
 }
 
 fn describe_coverage(consumption: &Consumption, config: &Config) -> Option<Coverage> {
