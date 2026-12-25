@@ -1,6 +1,7 @@
 /target
 *.html
 !/docs/*.html
+*.csv
 *.db
 *.db-wal
 *.db-shm

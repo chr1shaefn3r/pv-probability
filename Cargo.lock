@@ -441,6 +441,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "lastprofil"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "ha-recorder",
+ "ha-testdb",
+ "rayon",
+ "rusqlite",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.189"
 source = "registry+https://github.com/rust-lang/crates.io-index"

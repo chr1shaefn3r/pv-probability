@@ -1,0 +1,23 @@
+[package]
+name = "lastprofil"
+description = "Write a house's own hourly load profile (Lastprofil) as the CSV a German solar calculator takes in place of the standard profile H0, from the power sensors a Home Assistant recorder database already holds"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["lastprofil", "load-profile", "solar", "home-assistant", "consumption"]
+categories = ["command-line-utilities"]
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+clap.workspace = true
+ha-recorder.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+ha-testdb.workspace = true
+rusqlite.workspace = true

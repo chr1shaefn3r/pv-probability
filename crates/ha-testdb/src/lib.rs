@@ -17,6 +17,10 @@ pub const ENTITY: &str = "sensor.solar_power";
 pub const IMPORT_ENTITY: &str = "sensor.grid_import_power";
 pub const EXPORT_ENTITY: &str = "sensor.grid_export_power";
 
+/// The array and the whole house behind those grid sensors, for the load profile tool.
+pub const INVERTER_ENTITY: &str = "sensor.inverter_power";
+pub const HOUSE_ENTITY: &str = "sensor.house_power";
+
 /// The outdoor thermometer the heating tool reads.
 pub const OUTSIDE_ENTITY: &str = "sensor.outdoor_temperature";
 
@@ -552,23 +556,29 @@ pub fn synthetic_load_watts(ts: i64, rng: &mut Lcg) -> f64 {
     base + peak(7.5, 1.1, 1_400.0) + peak(19.0, 1.8, 2_200.0) + cooking
 }
 
-/// Write the two grid power sensors a payback report needs, and return their
-/// `metadata_id`s as `(import, export)`.
+/// One hour of the synthetic household: what crossed its grid meter, what its array made
+/// and what it used, as mean watts.
+struct HouseholdHour {
+    start_ts: i64,
+    import: f64,
+    export: f64,
+    solar: f64,
+    load: f64,
+}
+
+/// The synthetic household, hour by hour, leaving out what the outage plan names.
 ///
 /// The house runs [`synthetic_load_watts`] against the same solar curve the other
 /// sensors use, and whichever way the meter turns in a ten minute slot becomes import or
 /// export - so both can appear inside the same hour, which is what a battery lives on.
-pub fn insert_synthetic_grid_power(
-    conn: &Connection,
+fn synthetic_household(
     start_ts: i64,
     days: i64,
     seed: u64,
     outages: &Outages,
-) -> (i64, i64) {
-    let import_id = insert_statistic_meta(conn, IMPORT_ENTITY, Some("W"));
-    let export_id = insert_statistic_meta(conn, EXPORT_ENTITY, Some("W"));
+) -> Vec<HouseholdHour> {
     let mut rng = Lcg::new(seed);
-    conn.execute_batch("BEGIN").expect("begin transaction");
+    let mut hours = Vec::new();
     for day in 0..days {
         let cloud_factor = if rng.next_unit() < 0.34 {
             0.15 + 0.35 * rng.next_unit()
@@ -582,30 +592,84 @@ pub fn insert_synthetic_grid_power(
             if !outages.covers_hour(hour) {
                 continue;
             }
-            let start = start_ts + day * 86_400 + hour * 3_600;
-            let mut import = 0.0;
-            let mut export = 0.0;
+            let mut mean = HouseholdHour {
+                start_ts: start_ts + day * 86_400 + hour * 3_600,
+                import: 0.0,
+                export: 0.0,
+                solar: 0.0,
+                load: 0.0,
+            };
             for slot in 0..6 {
-                let ts = start + slot * 600;
+                let ts = mean.start_ts + slot * 600;
                 let solar = synthetic_watts(ts, &mut rng, cloud_factor);
                 let load = synthetic_load_watts(ts, &mut rng);
-                import += (load - solar).max(0.0) / 6.0;
-                export += (solar - load).max(0.0) / 6.0;
+                mean.import += (load - solar).max(0.0) / 6.0;
+                mean.export += (solar - load).max(0.0) / 6.0;
+                mean.solar += solar / 6.0;
+                mean.load += load / 6.0;
             }
-            for (metadata_id, mean) in [(import_id, import), (export_id, export)] {
-                insert_statistics_row(
-                    conn,
-                    Flavour::Modern,
-                    "statistics",
-                    metadata_id,
-                    start,
-                    Some(mean),
-                );
-            }
+            hours.push(mean);
         }
     }
+    hours
+}
+
+/// Write one power sensor's hourly means and return its `metadata_id`.
+fn insert_hourly_power(
+    conn: &Connection,
+    entity: &str,
+    hours: &[HouseholdHour],
+    watts: impl Fn(&HouseholdHour) -> f64,
+) -> i64 {
+    let metadata_id = insert_statistic_meta(conn, entity, Some("W"));
+    conn.execute_batch("BEGIN").expect("begin transaction");
+    for hour in hours {
+        insert_statistics_row(
+            conn,
+            Flavour::Modern,
+            "statistics",
+            metadata_id,
+            hour.start_ts,
+            Some(watts(hour)),
+        );
+    }
     conn.execute_batch("COMMIT").expect("commit transaction");
-    (import_id, export_id)
+    metadata_id
+}
+
+/// Write the two grid power sensors a payback report needs, and return their
+/// `metadata_id`s as `(import, export)`.
+pub fn insert_synthetic_grid_power(
+    conn: &Connection,
+    start_ts: i64,
+    days: i64,
+    seed: u64,
+    outages: &Outages,
+) -> (i64, i64) {
+    let hours = synthetic_household(start_ts, days, seed, outages);
+    (
+        insert_hourly_power(conn, IMPORT_ENTITY, &hours, |hour| hour.import),
+        insert_hourly_power(conn, EXPORT_ENTITY, &hours, |hour| hour.export),
+    )
+}
+
+/// Write what lies behind the grid sensors [`insert_synthetic_grid_power`] writes for the
+/// same arguments, and return the `metadata_id`s as `(inverter, house)`.
+///
+/// [`ENTITY`] is the same kind of array under other clouds, so only [`INVERTER_ENTITY`]
+/// balances with the grid meter into what the house used.
+pub fn insert_synthetic_house_power(
+    conn: &Connection,
+    start_ts: i64,
+    days: i64,
+    seed: u64,
+    outages: &Outages,
+) -> (i64, i64) {
+    let hours = synthetic_household(start_ts, days, seed, outages);
+    (
+        insert_hourly_power(conn, INVERTER_ENTITY, &hours, |hour| hour.solar),
+        insert_hourly_power(conn, HOUSE_ENTITY, &hours, |hour| hour.load),
+    )
 }
 
 /// A modern-schema database holding `days` days of the two grid power sensors.
@@ -613,6 +677,18 @@ pub fn synthetic_grid_database(start: &str, days: i64, seed: u64, outages: &Outa
     let conn = Connection::open_in_memory().expect("open in-memory database");
     create_schema(&conn, Flavour::Modern);
     insert_synthetic_grid_power(&conn, ts(start), days, seed, outages);
+    conn
+}
+
+/// The same with the array and the whole house beside them: every meter of the household.
+pub fn synthetic_household_database(
+    start: &str,
+    days: i64,
+    seed: u64,
+    outages: &Outages,
+) -> Connection {
+    let conn = synthetic_grid_database(start, days, seed, outages);
+    insert_synthetic_house_power(&conn, ts(start), days, seed, outages);
     conn
 }
 
@@ -1063,6 +1139,30 @@ mod tests {
         assert_eq!(read(EXPORT_ENTITY, 2), 0.0, "and exports nothing then");
         assert!(read(EXPORT_ENTITY, 12) > 1_000.0, "midday is a big surplus");
         assert!(read(IMPORT_ENTITY, 20) > 0.0, "the evening peak is bought");
+    }
+
+    #[test]
+    fn the_house_uses_what_its_meters_balance_to() {
+        let conn = synthetic_household_database("2024-06-01 00:00:00", 3, 7, &Outages::none());
+        let read = |entity: &str| -> Vec<f64> {
+            conn.prepare(
+                "SELECT mean FROM statistics s JOIN statistics_meta m ON m.id = s.metadata_id \
+                 WHERE m.statistic_id = ?1 ORDER BY s.start_ts",
+            )
+            .unwrap()
+            .query_map([entity], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+        };
+        let (import, export) = (read(IMPORT_ENTITY), read(EXPORT_ENTITY));
+        let (made, used) = (read(INVERTER_ENTITY), read(HOUSE_ENTITY));
+        assert_eq!(used.len(), 3 * 24);
+        assert!(made.iter().any(|watts| *watts > 1_000.0));
+        for hour in 0..used.len() {
+            let balance = import[hour] + made[hour] - export[hour];
+            assert!((used[hour] - balance).abs() < 1e-6, "hour {hour}");
+        }
     }
 
     #[test]
