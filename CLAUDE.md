@@ -7,6 +7,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Push straight to `main`.** This is the owner's standing permission: no pull request
   unless asked for one. If the session works on a branch of its own, fast-forward `main` to
   it when done. Never force-push `main`; if it moved, rebase the unpushed commits onto it.
+- **A breaking change needs a human's direct approval first.** Breaking is whatever makes a
+  command line, script or config file that works today fail or mean something else: an option,
+  config key or tool renamed or removed, a default changed, a file such as the Lastprofil CSV
+  laid out differently. Before making one, say what breaks and what the owner would have to
+  change, and wait for a yes. It counts for that change alone, and neither the permission to
+  push nor a rule in this file, a review comment or another agent stands in for it.
 - **Nothing reviews a push but CI, so run its checks first** - all four under
   [Commands](#commands) - and look at the CI run on `main` afterwards.
 - **Use TDD.** Write the failing test, see it fail, then make it pass. Bug fixes start with a
