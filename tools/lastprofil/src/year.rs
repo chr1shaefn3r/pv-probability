@@ -5,6 +5,7 @@
 //! its date, never more than three days off, so that weekends stay weekends and January
 //! stays January. Every measured year offers one such day, and the latest one that
 //! recorded the hour is used, so a hole in this year is first filled from the year before.
+//! What no year measured gets the average of its hour of the day.
 
 use chrono::{Datelike, Days, NaiveDate};
 
@@ -18,8 +19,10 @@ pub struct Slot {
     pub date: NaiveDate,
     /// 0 to 23, whether or not the clocks changed that day.
     pub hour: u8,
-    /// What the house used in it, in Wh, if any year measured it.
+    /// What the house used in it, in Wh, if any year measured it or once it is filled in.
     pub watt_hours: Option<f64>,
+    /// Whether that is an average filled in rather than a measurement.
+    pub averaged: bool,
 }
 
 /// A whole calendar year of hours, 24 to every day.
@@ -50,17 +53,53 @@ impl Profile {
                         let measured: LocalHour = (source.num_days_from_ce(), hour);
                         consumption.hours.get(&measured).copied()
                     }),
+                    averaged: false,
                 })
             })
             .collect();
         Self { year, slots }
     }
 
+    /// Give every hour nobody measured the average of the measured ones at the same hour of
+    /// the day.
+    ///
+    /// The average is taken over this year's own hours, in which every date counts once,
+    /// however many years were recorded.
+    ///
+    /// # Errors
+    ///
+    /// The hours of the day that were never measured at all, which leaves nothing to
+    /// average. The profile is unchanged then.
+    pub fn fill_missing(&mut self) -> Result<(), Vec<u8>> {
+        let mut sums = [(0.0, 0u32); 24];
+        for slot in &self.slots {
+            if let Some(watt_hours) = slot.watt_hours {
+                let (sum, count) = &mut sums[usize::from(slot.hour)];
+                *sum += watt_hours;
+                *count += 1;
+            }
+        }
+        let never: Vec<u8> = (0..24)
+            .filter(|hour| sums[usize::from(*hour)].1 == 0)
+            .collect();
+        if !never.is_empty() {
+            return Err(never);
+        }
+        for slot in self.slots.iter_mut() {
+            if slot.watt_hours.is_none() {
+                let (sum, count) = sums[usize::from(slot.hour)];
+                slot.watt_hours = Some(sum / f64::from(count));
+                slot.averaged = true;
+            }
+        }
+        Ok(())
+    }
+
     /// Hours of the year that were measured.
     pub fn measured_hours(&self) -> usize {
         self.slots
             .iter()
-            .filter(|slot| slot.watt_hours.is_some())
+            .filter(|slot| slot.watt_hours.is_some() && !slot.averaged)
             .count()
     }
 
@@ -221,6 +260,73 @@ mod tests {
         assert_eq!(slot(&profile, "2020-01-15", 12).watt_hours, None);
         assert!(slot(&profile, "2020-06-15", 12).watt_hours.is_some());
         assert!(profile.measured_hours() < 35 * 24);
+    }
+
+    #[test]
+    fn a_missing_hour_gets_the_average_of_its_hour_of_the_day() {
+        // Two days of June: 100 and 300 W at every hour, plus the hour itself.
+        let consumption = measured("2025-06-10", "2025-06-12", |day, hour| {
+            let base = if day == date("2025-06-10") {
+                100.0
+            } else {
+                300.0
+            };
+            Some(base + f64::from(hour))
+        });
+        let mut profile = Profile::new(2020, &consumption);
+        assert_eq!(profile.measured_hours(), 48);
+        profile.fill_missing().expect("every hour was measured");
+
+        for slot in &profile.slots {
+            let watt_hours = slot.watt_hours.expect("no hour is left empty");
+            if slot.averaged {
+                assert_eq!(watt_hours, 200.0 + f64::from(slot.hour), "{slot:?}");
+            }
+        }
+        assert_eq!(profile.measured_hours(), 48, "an average is no measurement");
+        let measured = profile.slots.iter().filter(|slot| !slot.averaged);
+        assert_eq!(
+            measured.map(|slot| slot.watt_hours.unwrap()).sum::<f64>(),
+            24.0 * 400.0 + 2.0 * 276.0,
+            "and the measured hours are as they were"
+        );
+    }
+
+    #[test]
+    fn a_date_counts_once_in_the_average_however_many_years_measured_it() {
+        // January measured twice, at 900 W; July once, at 300 W.
+        let consumption = measured("2024-01-01", "2025-08-01", |day, _| match day.month() {
+            1 if day.day() <= 28 => Some(900.0),
+            7 if day.year() == 2025 && day.day() <= 28 => Some(300.0),
+            _ => None,
+        });
+        let mut profile = Profile::new(2020, &consumption);
+        let days_at = |watts| {
+            profile
+                .slots
+                .iter()
+                .filter(|slot| slot.hour == 12 && slot.watt_hours == Some(watts))
+                .count() as f64
+        };
+        let (january, july) = (days_at(900.0), days_at(300.0));
+        let expected = (january * 900.0 + july * 300.0) / (january + july);
+        assert!(expected < 650.0, "January twice would make it 700 W");
+
+        profile.fill_missing().expect("every hour was measured");
+        let filled = slot(&profile, "2020-04-15", 12);
+        assert!(filled.averaged);
+        assert!((filled.watt_hours.unwrap() - expected).abs() < 1e-9);
+    }
+
+    #[test]
+    fn an_hour_of_the_day_nobody_ever_measured_cannot_be_averaged() {
+        let consumption = measured("2025-06-01", "2025-07-01", |_, hour| {
+            (hour > 1).then_some(100.0)
+        });
+        let mut profile = Profile::new(2020, &consumption);
+        let before = profile.clone();
+        assert_eq!(profile.fill_missing(), Err(vec![0, 1]));
+        assert_eq!(profile, before);
     }
 
     #[test]

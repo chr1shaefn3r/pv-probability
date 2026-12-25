@@ -449,6 +449,7 @@ dependencies = [
  "chrono-tz",
  "clap",
  "ha-recorder",
+ "ha-report",
  "ha-testdb",
  "rayon",
  "rusqlite",

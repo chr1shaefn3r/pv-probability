@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 
 use crate::year::Profile;
 
-/// The profile as the calculator's CSV. An hour without a value is left empty, as every
-/// hour of the template is.
+/// The profile as the calculator's CSV. An hour that was neither measured nor filled in is
+/// left empty, as every hour of the template is.
 ///
 /// Values are whole watt hours: nothing a decimal could add survives the calculator's
 /// arithmetic, and a decimal point is a comma in half of Germany's spreadsheets.

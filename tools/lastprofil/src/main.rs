@@ -4,7 +4,7 @@
 use std::fs;
 use std::time::Instant;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use chrono_tz::Tz;
 use clap::Parser;
 use rayon::prelude::*;
@@ -13,6 +13,7 @@ use ha_recorder::Quantity;
 use ha_recorder::coverage::Coverage;
 use ha_recorder::model::Grouping;
 use ha_recorder::source;
+use ha_report::format_percent;
 
 use lastprofil::cli::{Args, Config, Entities};
 use lastprofil::csv;
@@ -65,7 +66,15 @@ fn run() -> Result<()> {
         );
     }
 
-    let profile = Profile::new(args.year, &consumption);
+    let mut profile = Profile::new(args.year, &consumption);
+    if let Err(never) = profile.fill_missing() {
+        let hours: Vec<String> = never.iter().map(|hour| format!("{hour:02}:00")).collect();
+        bail!(
+            "no day ever recorded the hours from {}, so there is no average to fill them \
+             with. Try a wider --from/--to.",
+            hours.join(", ")
+        );
+    }
     fs::write(&args.csv, csv::write(&profile))
         .with_context(|| format!("failed to write {}", args.csv.display()))?;
 
@@ -77,11 +86,7 @@ fn run() -> Result<()> {
         profile.total_kwh()
     );
     println!("consumption is {}", config.entities.balance());
-    println!(
-        "{} of its hours were measured, {} are left empty",
-        profile.measured_hours(),
-        profile.slots.len() - profile.measured_hours()
-    );
+    println!("{}", filled_line(&profile));
     if consumption.below_zero_hours > 0 {
         println!(
             "note: {} of {} measured hours balanced below zero, by {:.1} kWh in all, and count \
@@ -96,6 +101,17 @@ fn run() -> Result<()> {
         println!("{}", coverage_line(&coverage, tz));
     }
     Ok(())
+}
+
+/// How much of the year was measured, and how much is an average.
+fn filled_line(profile: &Profile) -> String {
+    let (measured, hours) = (profile.measured_hours(), profile.slots.len());
+    format!(
+        "{measured} of its hours were measured ({}), {} filled with the average of the \
+         measured ones at the same hour of the day",
+        format_percent(measured as f64 / hours as f64),
+        hours - measured
+    )
 }
 
 /// Read every sensor on a connection of its own, in parallel, and average it by the hour.

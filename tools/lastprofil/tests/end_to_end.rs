@@ -153,6 +153,54 @@ fn an_inverter_that_sleeps_at_night_changes_nothing() {
 }
 
 #[test]
+fn missing_hours_are_filled_with_the_average_of_their_hour() {
+    let scratch = Scratch::new("outage");
+    // 40 days of spring gone, and no second spring to stand in for them.
+    let outage = Outages {
+        missing_ranges: vec![(90, 130)],
+        ..Outages::default()
+    };
+    let db = scratch.household(400, &outage);
+    let out = stdout(&scratch.run(&db, &["--consumption-entity", HOUSE_ENTITY]));
+    let rows = rows(&scratch.path("lastprofil.csv"));
+    assert!(
+        rows.iter().all(|(_, value)| value.is_some()),
+        "no hole left"
+    );
+
+    // 20 April 2020 lies in the outage, 10 July does not.
+    let day = |date: &str| -> Vec<f64> {
+        rows.iter()
+            .filter(|(hour, _)| hour.starts_with(date))
+            .map(|(_, value)| value.unwrap())
+            .collect()
+    };
+    assert_eq!(
+        day("20200420"),
+        day("20200421"),
+        "the same average every day"
+    );
+    assert_ne!(day("20200710"), day("20200711"));
+    assert!(day("20200420")[19] > 2_000.0, "with its evening peak");
+    assert!(out.contains("960 filled with the average"), "{out}");
+}
+
+#[test]
+fn an_hour_of_the_day_that_was_never_recorded_is_an_error() {
+    let scratch = Scratch::new("never");
+    let nights_off = Outages {
+        missing_hours: vec![2, 3],
+        ..Outages::default()
+    };
+    let db = scratch.household(30, &nights_off);
+    let output = scratch.run(&db, &["--consumption-entity", HOUSE_ENTITY]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("02:00, 03:00"), "{error}");
+    assert!(!scratch.path("lastprofil.csv").exists());
+}
+
+#[test]
 fn a_wrong_sensor_is_explained_before_anything_is_written() {
     let scratch = Scratch::new("wrong");
     let db = scratch.household(10, &Outages::none());
