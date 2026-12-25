@@ -193,7 +193,7 @@ fn the_budget_for_a_target_is_what_actually_hits_that_target() {
             );
             // And "met" agrees with the quoted payback, not with anything else.
             assert_eq!(budget.met, size.payback_years.is_some_and(|y| y <= target));
-            // A quote above the budget is exactly the discount that closes the gap.
+            // A quote above the budget is exactly the discount that brings it down to the budget.
             if let Some(discount) = budget.discount {
                 assert!(
                     (budget.quoted * (1.0 - discount) - budget.investment).abs() < 1e-6,

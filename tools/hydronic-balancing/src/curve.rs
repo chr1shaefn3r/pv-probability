@@ -1,5 +1,5 @@
-//! The heating curve of a Viessmann Vitotronic: the supply temperature it asks for at
-//! every outside temperature, set by its slope (Neigung), its level (Niveau) and the
+//! The Heizkurve (heating curve) of a Viessmann Vitotronic: the supply temperature it asks
+//! for at every outside temperature, set by its slope (Neigung), its level (Niveau) and the
 //! normal room temperature (Raumsoll).
 //!
 //! The formula is the one commonly given for the Vitotronic controls:
@@ -46,7 +46,7 @@ pub fn exponent(heating: Heating) -> f64 {
     }
 }
 
-/// A heating curve as the boiler is set.
+/// A Heizkurve as the boiler is set.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Heizkurve {
     pub neigung: f64,

@@ -13,11 +13,11 @@ pub const SECONDS_PER_YEAR: f64 = 365.2425 * 86_400.0;
 pub struct Economics {
     /// Price of a kilowatt hour taken from the grid.
     pub price_per_kwh: f64,
-    /// What a kilowatt hour fed back is worth. Zero when the export is gifted.
+    /// What an exported kilowatt hour earns. Zero when the export is gifted.
     pub feed_in_price: f64,
-    /// Installed battery cost per kilowatt hour of nameplate capacity.
+    /// Installed cost of a battery per kilowatt hour of its size.
     pub cost_per_kwh: f64,
-    /// The part of the bill that does not scale with capacity: inverter, wiring, labour.
+    /// The part of the bill that does not scale with the size: inverter, wiring, labour.
     pub base_cost: f64,
     pub currency: String,
 }
@@ -357,7 +357,7 @@ mod tests {
         assert!(best > 0, "the smallest battery carries the whole base cost");
         assert!(
             best + 1 < sweep.results.len(),
-            "capacity beyond the daily surplus cannot be the sweet spot: {best}"
+            "a size beyond the daily surplus cannot be the sweet spot: {best}"
         );
         let best_result = sweep.best_result().unwrap();
         for result in &sweep.results {

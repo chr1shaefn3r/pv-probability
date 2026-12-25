@@ -1,6 +1,6 @@
 //! Double-check a hydronic balancing done by hand, from a Home Assistant recorder database:
-//! every run's rooms against their targets, what to throttle and where the heating curve
-//! should go.
+//! every run's rooms against their targets, what to throttle and where the Heizkurve
+//! (heating curve) should go.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -491,7 +491,7 @@ fn run_line(result: &RunResult, rooms: &[&str], settings: Settings) -> String {
     )
 }
 
-/// The heating curve the runs ask for, in a line.
+/// The Heizkurve the runs ask for, in a line.
 fn curve_line(reading: &CurveReading) -> String {
     let label = "heizkurve";
     let now = format!(

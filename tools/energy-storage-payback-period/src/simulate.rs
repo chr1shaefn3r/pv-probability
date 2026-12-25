@@ -5,9 +5,9 @@ use crate::pair::PairedStep;
 /// The battery being tried out.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BatterySpec {
-    /// Nameplate capacity in kWh.
+    /// Its size: the nominal kWh.
     pub capacity_kwh: f64,
-    /// Share of the nameplate a battery is actually cycled over.
+    /// Share of its size a battery is actually cycled over.
     pub usable_fraction: f64,
     /// Round trip efficiency, charged half on the way in and half on the way out.
     pub round_trip: f64,
@@ -43,11 +43,11 @@ impl BatterySpec {
 /// What the battery did over the whole history.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Simulation {
-    /// Energy delivered to the house that would otherwise have been bought.
+    /// Energy delivered to the house that would otherwise have been imported.
     pub avoided_import_kwh: f64,
     /// Surplus taken from the export instead of being given away.
     pub lost_export_kwh: f64,
-    /// Full equivalent cycles of the usable capacity.
+    /// Full equivalent cycles of its usable size.
     pub full_cycles: f64,
     pub peak_soc_kwh: f64,
     pub final_soc_kwh: f64,
@@ -91,7 +91,7 @@ pub fn simulate(steps: &[PairedStep], spec: &BatterySpec) -> Simulation {
     for step in steps {
         let hours = step.hours();
 
-        // Discharge into whatever was being bought this step.
+        // Discharge into whatever was being imported this step.
         let ceiling = spec
             .max_discharge_kw
             .map_or(f64::INFINITY, |kw| (kw * hours).max(0.0));
@@ -125,7 +125,7 @@ pub fn simulate(steps: &[PairedStep], spec: &BatterySpec) -> Simulation {
 /// two divisions every step waits on are hidden behind each other's latency.
 pub const LANES: usize = 8;
 
-/// [`simulate`] for every capacity in `capacities`, all else as in `template`.
+/// [`simulate`] for every size in `capacities`, all else as in `template`.
 ///
 /// A replay is one long chain - each step starts from the state of charge the last one
 /// left - so a single battery cannot be split up. Different capacities are independent,
@@ -380,7 +380,7 @@ impl std::ops::Div for Lanes {
     }
 }
 
-/// The loop of [`simulate`], with a lane per usable capacity.
+/// The loop of [`simulate`], with a lane per usable size.
 ///
 /// Line for line the same arithmetic, in the same order; the ceilings depend only on the
 /// step, so they are worked out once for every lane.
@@ -461,7 +461,7 @@ mod tests {
 
     #[test]
     fn a_battery_moves_surplus_into_the_next_deficit() {
-        // 4 kWh exported at midday, 3 kWh bought in the evening.
+        // 4 kWh exported at midday, 3 kWh imported in the evening.
         let day = steps(&[(0.0, 4.0), (3.0, 0.0)]);
         let result = simulate(&day, &perfect(10.0));
 
@@ -564,7 +564,7 @@ mod tests {
 
     #[test]
     fn a_bigger_battery_never_saves_less() {
-        // A fortnight of a lopsided day, so capacity keeps paying off for a while.
+        // A fortnight of a lopsided day, so a bigger battery keeps paying off for a while.
         let mut day = Vec::new();
         for _ in 0..14 {
             day.extend(steps(&[(0.0, 6.0), (0.0, 6.0), (4.0, 0.0), (4.0, 0.0)]));

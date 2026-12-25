@@ -1,9 +1,9 @@
 //! Every run read from the rooms' daily means: the days that count, the days the house
 //! had settled on, and what they say.
 //!
-//! With every valve open, two things decide how warm a room settles: the heating curve,
-//! which every room follows alike, and how much of the water its own valve lets through.
-//! So the rooms' deviations from their targets come apart into two:
+//! With every valve open, two things decide how warm a room settles: the Heizkurve (heating
+//! curve), which every room follows alike, and how much of the water its own valve lets
+//! through. So the rooms' deviations from their targets come apart into two:
 //!
 //! * **The level** - the curve's part. The room coldest against its target is the one the
 //!   curve has to reach with its valve fully open; the curve should move until it sits on
@@ -132,7 +132,7 @@ pub struct Settled {
     pub short: Vec<usize>,
     /// What setting the curve for the reference room costs, where another room could set it.
     pub cost: Option<Cost>,
-    /// What the heating curve should do.
+    /// What the Heizkurve should do.
     pub curve: CurveChange,
     /// The supply the run's curve gave at its outside temperature, in °C.
     pub supply: f64,
@@ -179,7 +179,7 @@ pub struct RoomResult {
     pub needed: f64,
 }
 
-/// What the heating curve should do after a run.
+/// What the Heizkurve should do after a run.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CurveChange {
     /// How far every room should move, in K: the coldest room's deviation turned round.
@@ -608,7 +608,7 @@ pub struct Point {
     pub used: bool,
 }
 
-/// The heating curve the runs ask for.
+/// The Heizkurve the runs ask for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Suggestion {
     /// No run has settled yet.
@@ -630,7 +630,7 @@ pub enum Suggestion {
     },
 }
 
-/// The heating curve as the runs read it.
+/// The Heizkurve as the runs read it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurveReading {
     /// The curve set now: the latest run's.

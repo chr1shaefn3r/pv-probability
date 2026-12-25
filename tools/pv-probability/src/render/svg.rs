@@ -27,7 +27,7 @@ const READOUT_BASELINE: f64 = 14.0;
 const _: () = assert!(READOUT_BASELINE < MARGIN_TOP);
 const MARGIN_BOTTOM: f64 = 54.0;
 const PLOT_WIDTH: f64 = CELL_WIDTH * HOURS_PER_DAY as f64;
-/// Gap between the plot's baseline and the coverage strip. Wide enough that the strip's
+/// Space between the plot's baseline and the coverage strip. Wide enough that the strip's
 /// label clears the bottom tick of the watt axis.
 const STRIP_GAP: f64 = 11.0;
 /// Height of the coverage strip under the hour axis.

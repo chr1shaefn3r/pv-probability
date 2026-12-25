@@ -18,8 +18,8 @@ pub const DEFAULT_SETTLED_WITHIN: f64 = 0.4;
 pub const DEFAULT_SETTLED_DAYS: usize = 3;
 
 /// Double-check a hydronic balancing done by hand: how warm every room settled against
-/// its target in every run with all valves open, what to throttle, and where the heating
-/// curve should go.
+/// its target in every run with all valves open, what to throttle, and where the
+/// Heizkurve (heating curve) should go.
 #[derive(Debug, Clone, Parser)]
 #[command(name = "hydronic-balancing", version, about, long_about = None)]
 pub struct Args {

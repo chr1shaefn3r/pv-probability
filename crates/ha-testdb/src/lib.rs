@@ -806,15 +806,15 @@ impl ValveSetting {
 }
 
 /// One run of the synthetic house's hydronic balancing: the days every valve was open and
-/// the doors shut, the heating curve the boiler ran on, and where each valve and floor loop
-/// was set.
+/// the doors shut, the Heizkurve (heating curve) the boiler ran on, and where each valve and
+/// floor loop was set.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BalancingRun {
     /// The first day of the run, from 08:00 UTC: the morning the conditions were set up.
     pub first_day: &'static str,
     /// The last whole day of the run, or `None` for one still going at the end of the data.
     pub last_day: Option<&'static str>,
-    /// The heating curve's slope and level on the boiler, Viessmann's Neigung and Niveau.
+    /// The Heizkurve's slope and level on the boiler, Viessmann's Neigung and Niveau.
     pub neigung: f64,
     pub niveau: f64,
     /// The outside's daily mean over the run, in °C: the weather held steady for it.
@@ -876,7 +876,7 @@ pub const BALANCING: [BalancingRun; 5] = [
 ];
 
 /// How the synthetic house's heating suits its rooms, in [`ROOMS`] order: how far above
-/// its setpoint each room settles with its valve or loop as [`FOUND`] on a heating curve of
+/// its setpoint each room settles with its valve or loop as [`FOUND`] on a Heizkurve of
 /// Neigung 1.2 and Niveau 0 at 0 °C outside, and the heat the household and the sun give it
 /// for free, as the kelvin it keeps the room above the outside on its own. The bedroom's
 /// radiator is far too big for it, the bathroom's floor a little small.
@@ -911,7 +911,7 @@ fn by_heating(index: usize, (radiator, floor): (f64, f64)) -> f64 {
     if UNDERFLOOR[index] { floor } else { radiator }
 }
 
-/// The supply temperature a Viessmann Vitotronic's heating curve asks for, in °C, from
+/// The supply temperature a Viessmann Vitotronic's Heizkurve asks for, in °C, from
 /// its slope (Neigung), its level (Niveau), the normal room temperature set on it
 /// (Raumsoll) and the outside temperature.
 pub fn vitotronic_supply(neigung: f64, niveau: f64, raumsoll: f64, outside: f64) -> f64 {
@@ -992,7 +992,7 @@ fn balancing_windows(end_ts: i64) -> Vec<(i64, i64, BalancingRun)> {
 ///
 /// Days that fall in the [`BALANCING`] runs of January and February 2025 are the house
 /// with every valve open: the weather holds steady at the run's outside temperature, and
-/// each room moves from where it was towards where its radiator and the heating curve
+/// each room moves from where it was towards where its radiator and the Heizkurve
 /// settle it, a third of the way left every [`ROOM_TIME_CONSTANTS`] hours - more slowly
 /// on a heated floor. Nothing before
 /// 2025 changes for them.
@@ -1141,7 +1141,10 @@ mod tests {
         );
         assert_eq!(read(EXPORT_ENTITY, 2), 0.0, "and exports nothing then");
         assert!(read(EXPORT_ENTITY, 12) > 1_000.0, "midday is a big surplus");
-        assert!(read(IMPORT_ENTITY, 20) > 0.0, "the evening peak is bought");
+        assert!(
+            read(IMPORT_ENTITY, 20) > 0.0,
+            "the evening peak is imported"
+        );
     }
 
     #[test]

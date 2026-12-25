@@ -3,14 +3,15 @@
 //!
 //! The balancing is done in runs: every valve open, the doors shut, no night setback, and
 //! a few days of steady weather for the house to settle. Each run is written down in a
-//! runs file - its days, the heating curve the boiler ran on, every room's target and what
-//! was changed - and the tool reads every room's thermometer over those days:
+//! runs file - its days, the Heizkurve (heating curve) the boiler ran on, every room's
+//! target and what was changed - and the tool reads every room's thermometer over those
+//! days:
 //!
 //! 1. [`runs`] reads the runs file against the rooms file `ha-rooms` reads.
 //! 2. [`analysis`] finds the days each run had settled on, how warm every room settled
 //!    against its target, the spread between them - what the valves are for - and the
-//!    level they sit at together - what the heating curve is for.
-//! 3. [`curve`] knows the Vitotronic's heating curve: the supply temperature a Neigung and
+//!    level they sit at together - what the Heizkurve is for.
+//! 3. [`curve`] knows the Vitotronic's Heizkurve: the supply temperature a Neigung and
 //!    a Niveau ask for, what moves every room by a degree, and the curve through what the
 //!    runs needed.
 //! 4. [`valves`] knows the radiators' Danfoss RA-N presettings and the floor loops' flows,

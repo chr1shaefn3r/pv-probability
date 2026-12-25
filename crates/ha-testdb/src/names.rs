@@ -1,8 +1,9 @@
-//! Holding what a user reads to `NAMING.md`, for every tool's tests.
+//! Holding what a user reads, and the comments in the code, to `NAMING.md`, for the tests.
 //!
 //! The dictionary there gives every thing one name, and beside it the words that are not
-//! used for it. [`out_of_line`] finds those words in a README, in `--help`, on the console
-//! or in a report, and [`option_mismatches`] sets a README's option table against `--help`.
+//! used for it. [`out_of_line`] finds those words in a README, in `--help`, on the console,
+//! in a report or in the code's [`comments`], and [`option_mismatches`] sets a README's
+//! option table against `--help`.
 
 /// The dictionary itself, so a row added to it is held to at once.
 const NAMING: &str = include_str!("../../../NAMING.md");
@@ -183,8 +184,44 @@ pub fn option_mismatches(help: &str, section: &str, readme: &str) -> Vec<String>
     missing.chain(unknown).collect()
 }
 
+/// What the comments in Rust source say, every run of comment lines as one paragraph, without
+/// the code they quote: an identifier in backticks is the code's name, not a word.
+pub fn comments(source: &str) -> String {
+    let mut text = String::new();
+    for line in source.lines() {
+        let line = line.trim_start();
+        let comment = if line.starts_with("//") {
+            Some(line)
+        } else {
+            // Behind code, a comment stands off by a space; the slashes of an address do not.
+            line.split_once(" // ").map(|(_, comment)| comment)
+        };
+        match comment {
+            Some(comment) => {
+                text.push_str(comment.trim_start_matches(['/', '!']).trim());
+                text.push(' ');
+            }
+            None if !text.ends_with('\n') => text.push('\n'),
+            None => {}
+        }
+    }
+    // A code span may run over the end of a line, but not out of its paragraph.
+    text.lines()
+        .map(|paragraph| {
+            paragraph
+                .split('`')
+                .step_by(2)
+                .collect::<Vec<_>>()
+                .join("`")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+
     use super::*;
 
     #[test]
@@ -274,5 +311,58 @@ Reading the database:
                 "not in --help: --gone",
             ]
         );
+    }
+
+    #[test]
+    fn comments_are_read_without_the_code_around_and_inside_them() {
+        let source = [
+            "//! About flame",
+            "//! graphs.",
+            "",
+            "let gap = 1; // behind it",
+            "    /// Calls [`gaps`] and `time",
+            "    /// zone`.",
+            "let url = \"http://bought\";",
+        ];
+        let text = comments(&source.join("\n"));
+        assert!(text.contains("About flame graphs."), "{text}");
+        assert!(text.contains("behind it"), "{text}");
+        assert!(text.contains("Calls"), "{text}");
+        for code in ["let", "gap", "zone", "bought"] {
+            assert!(!text.contains(code), "{code}: {text}");
+        }
+    }
+
+    /// Every Rust file below `directory`.
+    fn sources(directory: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                found.extend(sources(&path));
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                found.push(path);
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn the_comments_in_every_crate_use_the_names_of_the_dictionary() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let files = [sources(&root.join("crates")), sources(&root.join("tools"))].concat();
+        assert!(files.len() > 30, "only {} files", files.len());
+        let found: Vec<String> = files
+            .iter()
+            .flat_map(|path| {
+                let source = std::fs::read_to_string(path).unwrap();
+                let place = path.strip_prefix(&root).unwrap().display().to_string();
+                out_of_line(&comments(&source))
+                    .into_iter()
+                    .map(move |word| format!("{place}: {word}"))
+            })
+            .collect();
+        assert!(found.is_empty(), "{}", found.join("\n"));
     }
 }

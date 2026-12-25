@@ -103,7 +103,7 @@ impl Consumption {
         }
     }
 
-    /// What was bought and made, less what was fed in.
+    /// What was imported and made, less what was exported.
     fn balance(import: &SensorHours, export: &SensorHours, solar: &SensorHours) -> Self {
         let awake = awake_hours(solar);
         let mut consumption = Self::default();

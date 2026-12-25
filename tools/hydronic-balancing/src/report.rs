@@ -1,6 +1,6 @@
 //! The balancing report: every run, one after the other, what it says about the spread
-//! between the rooms and the level of the heating curve, the curve the runs ask for, and
-//! what every run has to make sure of - as one self-contained HTML file.
+//! between the rooms and the level of the Heizkurve (heating curve), the curve the runs ask
+//! for, and what every run has to make sure of - as one self-contained HTML file.
 
 use std::fmt::Write as _;
 
@@ -711,7 +711,7 @@ fn format_from_reference(kelvin: f64) -> String {
 }
 
 /// The two verdicts of a settled run: the spread, for the valves, and the level, for the
-/// heating curve.
+/// Heizkurve.
 fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together: bool) -> String {
     let reading = view.settled;
     let tolerance = format_spread(settings.tolerance);
@@ -953,7 +953,7 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
     html.push_str(&next_settings(view));
     html.push_str("</div>");
 
-    // The level: what the heating curve is for.
+    // The level: what the Heizkurve is for.
     let change = reading.curve;
     let _ = write!(
         html,
@@ -1742,7 +1742,7 @@ fn run_notes(result: &RunResult) -> String {
         .collect()
 }
 
-/// The heating curve the runs ask for, drawn against the ones they ran on.
+/// The Heizkurve the runs ask for, drawn against the ones they ran on.
 fn curve_section(reading: &CurveReading, options: &ReportOptions, listed: &[usize]) -> String {
     let mut html = String::from("<section class=\"panel curve\" id=\"curve\"><h2>Heizkurve</h2>");
     let rooms = options.rooms();

@@ -1,8 +1,8 @@
 //! The runs file: the balancing's record, one run after the other.
 //!
 //! Every run is a stretch of days on which the conditions held - every valve open, the
-//! doors shut, no night setback - with the heating curve the boiler ran on, every room's
-//! target and what was changed before it:
+//! doors shut, no night setback - with the Heizkurve (heating curve) the boiler ran on,
+//! every room's target and what was changed before it:
 //!
 //! ```toml
 //! [targets]

@@ -1,6 +1,6 @@
-//! What the recorder actually covered, and where the holes are.
+//! What the recorder actually covered, and where the outages are.
 //!
-//! A photovoltaic history is rarely a tidy block of years: Home Assistant gets restarted,
+//! A history is rarely a tidy block of years: Home Assistant gets restarted,
 //! SD cards fill up, the recorder is purged, an entity is renamed. None of that biases a
 //! single column's probabilities - those are normalised by the time actually observed -
 //! but it does decide how much weight the numbers deserve, and a reader cannot judge that
@@ -15,7 +15,7 @@ use chrono_tz::Tz;
 use crate::model::{Grouping, Sample};
 use crate::timeutil::{DayNumber, day_to_date, local_day, local_parts};
 
-/// A stretch of time between two observations with nothing in it.
+/// An outage: a stretch of time between two observations with nothing in it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gap {
     pub start_ts: i64,
@@ -28,11 +28,11 @@ impl Gap {
     }
 }
 
-/// Find every hole longer than `threshold_seconds` between the first and the last
+/// Find every outage longer than `threshold_seconds` between the first and the last
 /// observation.
 ///
-/// Samples are merged first, so overlapping or touching readings do not invent gaps, and
-/// the time before the first and after the last reading is not a gap - the recorder was
+/// Samples are merged first, so overlapping or touching readings do not invent outages, and
+/// the time before the first and after the last reading is not an outage - the recorder was
 /// simply not asked about it.
 pub fn gaps(samples: &[Sample], threshold_seconds: i64) -> Vec<Gap> {
     let mut spans: Vec<(i64, i64)> = samples
@@ -105,9 +105,9 @@ pub struct Coverage {
     pub full_days: u32,
     /// Total observation time, in seconds.
     pub observed_seconds: f64,
-    /// Holes longer than the reporting threshold, in chronological order.
+    /// Outages longer than the reporting threshold, in chronological order.
     pub gaps: Vec<Gap>,
-    /// The threshold those gaps were found with, in seconds.
+    /// The threshold those outages were found with, in seconds.
     pub outage_threshold_seconds: i64,
     /// Facet labels with no data at all, e.g. the months never recorded.
     pub missing_facets: Vec<String>,
@@ -167,12 +167,12 @@ impl Coverage {
         f64::from(self.observed_days) / f64::from(self.span_days)
     }
 
-    /// The longest hole, if any.
+    /// The longest outage, if any.
     pub fn longest_gap(&self) -> Option<&Gap> {
         self.gaps.iter().max_by_key(|gap| gap.seconds())
     }
 
-    /// Total time inside reported gaps, in seconds.
+    /// Total time inside reported outages, in seconds.
     pub fn missing_seconds(&self) -> i64 {
         self.gaps.iter().map(Gap::seconds).sum()
     }

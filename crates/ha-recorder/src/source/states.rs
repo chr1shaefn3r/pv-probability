@@ -282,7 +282,7 @@ pub fn samples_from_readings(readings: &[(i64, Option<f64>)], max_gap: i64) -> V
         let horizon = start.saturating_add(max_gap);
         let end = match readings.get(index + 1) {
             Some((next, _)) => (*next).min(horizon),
-            // The last reading is only assumed to hold for one more gap window.
+            // The last reading is only assumed to hold for one more max gap.
             None => horizon,
         };
         if end > *start {
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(samples.len(), 3);
         assert_eq!(samples[0], Sample::new(0, 600, 100.0));
         assert_eq!(samples[1], Sample::new(600, 1_200, 200.0));
-        // The final reading is only carried forward by one gap window.
+        // The final reading is only carried forward by one max gap.
         assert_eq!(samples[2], Sample::new(1_200, 2_100, 300.0));
     }
 
@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn a_zero_gap_leaves_no_observation_time_at_all() {
-        // Nothing is ever in effect for longer than the gap, so nothing is observed.
+        // Nothing is ever in effect for longer than the max gap, so nothing is observed.
         // The command line rejects this, but the function must not panic on it.
         let readings = vec![(0, Some(100.0)), (600, Some(200.0))];
         assert!(samples_from_readings(&readings, 0).is_empty());
