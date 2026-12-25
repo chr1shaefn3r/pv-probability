@@ -35,7 +35,7 @@ impl Covered {
     /// The hour's energy in Wh, if enough of it was recorded to say.
     fn watt_hours(self) -> Option<f64> {
         (self.seconds >= MIN_HOUR_COVERAGE * SECONDS_PER_HOUR)
-            .then(|| self.watt_seconds / self.seconds)
+            .then_some(self.watt_seconds / self.seconds)
     }
 }
 

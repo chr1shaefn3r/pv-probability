@@ -305,7 +305,7 @@ impl SeasonLoss {
         let kwh = loss.cost(self.heating_hours);
         (
             kwh,
-            (self.heating_kwh > 0.0).then(|| kwh / self.heating_kwh),
+            (self.heating_kwh > 0.0).then_some(kwh / self.heating_kwh),
         )
     }
 }
@@ -344,7 +344,7 @@ impl HeatLoss {
         let kwh = overall.cost(overall.hours);
         Some((
             kwh,
-            (self.heating_kwh > 0.0).then(|| kwh / self.heating_kwh),
+            (self.heating_kwh > 0.0).then_some(kwh / self.heating_kwh),
         ))
     }
 

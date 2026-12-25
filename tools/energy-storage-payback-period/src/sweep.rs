@@ -31,7 +31,7 @@ impl Economics {
 
 /// How long an investment takes to pay for itself, or `None` when it never does.
 pub fn payback_years(investment: f64, annual_savings: f64) -> Option<f64> {
-    (annual_savings > 0.0 && investment.is_finite()).then(|| investment / annual_savings)
+    (annual_savings > 0.0 && investment.is_finite()).then_some(investment / annual_savings)
 }
 
 /// The most a battery may cost and still be square within `years`.
