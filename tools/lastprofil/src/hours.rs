@@ -1,6 +1,6 @@
 //! What the house used in every local hour, from the meters around it.
 //!
-//! A load profile is energy per wall-clock hour, so every sensor is averaged over the
+//! A Lastprofil is energy per wall-clock hour, so every sensor is averaged over the
 //! local hours it covered: a mean of `w` watts over an hour is `w` watt hours. The hour
 //! the clocks repeat in autumn is one hour of twice the length and still gets its mean;
 //! the one they skip in spring is simply never measured.

@@ -1,6 +1,6 @@
 //! Double-check a hydronic balancing done by hand, from a Home Assistant recorder database:
 //! every run's rooms against their targets, what to throttle and where the Heizkurve
-//! (heating curve) should go.
+//! should go.
 
 use std::fmt::Write as _;
 use std::fs;

@@ -10,8 +10,8 @@ answer one question about your home's energy as a self-contained HTML report:
 | **[`pv-probability`](tools/pv-probability/README.md)** | How much solar power can I count on, hour by hour and month by month? |
 | **[`energy-storage-payback-period`](tools/energy-storage-payback-period/README.md)** | How long would a home battery take to pay for itself? |
 | **[`heating-energy`](tools/heating-energy/README.md)** | How much heating did the weather ask for, how warm was every room kept, what does a degree day cost the house - and was a change the building or the behaviour? |
-| **[`hydronic-balancing`](tools/hydronic-balancing/README.md)** | With every valve and floor loop open, how far apart did the rooms settle - which presetting each valve and loop needs next, and where should the Heizkurve (heating curve) go? |
-| **[`lastprofil`](tools/lastprofil/README.md)** | When does my house use its electricity, as the hourly load profile (Lastprofil) a solar calculator takes - and how far is that from the standard profile H0? |
+| **[`hydronic-balancing`](tools/hydronic-balancing/README.md)** | With every valve and floor loop open, how far apart did the rooms settle - which presetting each valve and loop needs next, and where should the Heizkurve go? |
+| **[`lastprofil`](tools/lastprofil/README.md)** | When does my house use its electricity, as the hourly Lastprofil a solar calculator takes - and how far is that from the standard profile H0? |
 
 ![Monthly probability heatmaps from pv-probability](tools/pv-probability/docs/example-light.png)
 
@@ -240,7 +240,7 @@ tools/
   energy-storage-payback-period/    the battery payback tool
   heating-energy/                   the degree day tool
   hydronic-balancing/               the balancing tool
-  lastprofil/                       the load profile tool
+  lastprofil/                       the Lastprofil tool
 ```
 
 Dependencies only point one way: each tool depends on `ha-report` and `ha-recorder`,

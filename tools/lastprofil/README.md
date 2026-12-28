@@ -2,8 +2,8 @@
 
 A solar calculator needs to know not only how much electricity a house uses but *when*:
 what is used around noon can come straight from the roof, what is used at night cannot.
-German calculators assume the standard load profile **H0** (*Standardlastprofil H0*), the
-average household, and some take a profile of your own instead:
+German calculators assume the standard load profile **H0**, the average household, and some
+take a profile of your own instead:
 
 > Stündlicher Verbrauch in Wh, Spalten Datetime und Power
 

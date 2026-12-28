@@ -3,9 +3,8 @@
 //!
 //! The balancing is done in runs: every valve open, the doors shut, no night setback, and
 //! a few days of steady weather for the house to settle. Each run is written down in a
-//! runs file - its days, the Heizkurve (heating curve) the boiler ran on, every room's
-//! target and what was changed - and the tool reads every room's thermometer over those
-//! days:
+//! runs file - its days, the Heizkurve the boiler ran on, every room's target and what was
+//! changed - and the tool reads every room's thermometer over those days:
 //!
 //! 1. [`runs`] reads the runs file against the rooms file `ha-rooms` reads.
 //! 2. [`analysis`] finds the days each run had settled on, how warm every room settled

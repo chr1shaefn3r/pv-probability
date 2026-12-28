@@ -1,4 +1,4 @@
-//! A house's own load profile - its Lastprofil - as the CSV a German solar calculator
+//! A house's own Lastprofil as the CSV a German solar calculator
 //! takes in place of the standard profile H0, from the power sensors a Home Assistant
 //! recorder database already holds.
 //!

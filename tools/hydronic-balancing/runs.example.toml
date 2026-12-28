@@ -9,10 +9,10 @@
 #
 # A run is the days the conditions held: every thermostat head off and every floor loop's
 # actuator open, so only the valves' presettings and the loops' flow meters hold the water
-# back; the interior doors shut, no night setback, the Heizkurve (heating curve) left alone.
-# Write a run down when you set it up, and leave out its last_day while it is still going;
-# the report reads it up to the last day on record and says when the rooms have settled. Then
-# write down the last day, make the changes the report suggests, and start the next run.
+# back; the interior doors shut, no night setback, the Heizkurve left alone. Write a run
+# down when you set it up, and leave out its last_day while it is still going; the report
+# reads it up to the last day on record and says when the rooms have settled. Then write
+# down the last day, make the changes the report suggests, and start the next run.
 #
 # A run is only read when every thermometer covered every day of it: with a day missing -
 # a flat battery, Home Assistant down - the report says what is missing instead, and how
@@ -27,8 +27,7 @@
 # and default stands for every room not named.
 #
 # heizkurve is the curve set on the Vitotronic for the whole run: Neigung (0.2 to 3.5),
-# Niveau (-13 to +40 K) and, if it is not the 20 °C it comes set to, raumsoll - the normal
-# room temperature.
+# Niveau (-13 to +40 K) and, if it is not the 20 °C it comes set to, Raumsoll.
 #
 # The rooms file says which rooms are heated from the floor, with heating = "underfloor".
 # This house's kitchen and bathroom are, fed from the radiators' curve through return

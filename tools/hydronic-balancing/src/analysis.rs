@@ -1,9 +1,9 @@
 //! Every run read from the rooms' daily means: the days that count, the days the house
 //! had settled on, and what they say.
 //!
-//! With every valve open, two things decide how warm a room settles: the Heizkurve (heating
-//! curve), which every room follows alike, and how much of the water its own valve lets
-//! through. So the rooms' deviations from their targets come apart into two:
+//! With every valve open, two things decide how warm a room settles: the Heizkurve, which
+//! every room follows alike, and how much of the water its own valve lets through. So the
+//! rooms' deviations from their targets come apart into two:
 //!
 //! * **The level** - the curve's part. The room coldest against its target is the one the
 //!   curve has to reach with its valve fully open; the curve should move until it sits on

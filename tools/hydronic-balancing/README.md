@@ -10,9 +10,9 @@ and how far apart they settle says everything:
   reach - the reference room. Every room that settles warmer than it gets throttled, the
   furthest first - a radiator at its valve, a floor at its loop on the manifold - until they
   all settle together.
-* **The level** they settle at together is what the Heizkurve (heating curve) is for. If
-  even the reference room, fully open, settles above its target, the curve gives more than
-  the rooms need; below it, too little.
+* **The level** they settle at together is what the Heizkurve is for. If even the reference
+  room, fully open, settles above its target, the curve gives more than the rooms need;
+  below it, too little.
 
 `hydronic-balancing` reads every room's thermometer from a Home Assistant recorder
 database over the days of each run, and says both: what to throttle, and where the
@@ -226,8 +226,8 @@ comment = "Niveau 0 to -4, and the valves, as run 1 suggested."
   run may leave out its `last_day` while it is still going; it is then read up to the last
   day on record. Runs go in order and do not overlap.
 * **`heizkurve`**: the curve set on the boiler for the whole run - `neigung` (0.2 to
-  3.5) and `niveau` (-13 to +40 K), and `raumsoll`, the normal room temperature, where it
-  is not the 20 °C a Vitotronic comes set to.
+  3.5) and `niveau` (-13 to +40 K), and `raumsoll` where it is not the 20 °C a Vitotronic
+  comes set to.
 * **`[targets]`**: the temperature every room should settle at, for every run. A room is
   named alone, or within its floor where two floors have one of the same name -
   `"First floor" = { Bathroom = 22 }` - and `default` stands for every room not named. A

@@ -1,6 +1,6 @@
 //! The balancing report: every run, one after the other, what it says about the spread
-//! between the rooms and the level of the Heizkurve (heating curve), the curve the runs ask
-//! for, and what every run has to make sure of - as one self-contained HTML file.
+//! between the rooms and the level of the Heizkurve, the curve the runs ask for, and what
+//! every run has to make sure of - as one self-contained HTML file.
 
 use std::fmt::Write as _;
 
@@ -150,7 +150,7 @@ pub fn page(
     let lede = format!(
         "Every run of the balancing, one after the other: how warm each room settled against its \
          target with every {} open. The spread between the rooms is what the {} are for; the \
-         level they sit at together is what the Heizkurve (heating curve) is for.",
+         level they sit at together is what the Heizkurve is for.",
         if options.floors() {
             "valve and floor loop"
         } else {
@@ -1830,9 +1830,9 @@ fn curve_section(reading: &CurveReading, options: &ReportOptions, listed: &[usiz
                     )
                 } else {
                     format!(
-                        "One outside temperature tells the level only. A run at least {} milder \
-                         or colder tells the slope - the Neigung - as well; the valves can stay \
-                         as they are for it.",
+                        "One outside temperature tells the Niveau only. A run at least {} milder \
+                         or colder tells the Neigung as well; the valves can stay as they are \
+                         for it.",
                         format_spread(MIN_OUTSIDE_SPREAD)
                     )
                 }

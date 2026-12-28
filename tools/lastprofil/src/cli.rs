@@ -10,9 +10,9 @@ use ha_recorder::{RecorderArgs, RecorderConfig};
 /// The year the calculator's template is written for.
 pub const TEMPLATE_YEAR: i32 = 2020;
 
-/// Write a house's own hourly load profile (Lastprofil) as the CSV a German solar
-/// calculator takes in place of the standard profile H0, from the power sensors a Home
-/// Assistant recorder database already holds.
+/// Write a house's own hourly Lastprofil as the CSV a German solar calculator takes in
+/// place of the standard profile H0, from the power sensors a Home Assistant recorder
+/// database already holds.
 #[derive(Debug, Clone, Parser)]
 #[command(name = "lastprofil", version, about, long_about = None, allow_negative_numbers = true)]
 pub struct Args {

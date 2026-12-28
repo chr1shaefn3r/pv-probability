@@ -806,15 +806,15 @@ impl ValveSetting {
 }
 
 /// One run of the synthetic house's hydronic balancing: the days every valve was open and
-/// the doors shut, the Heizkurve (heating curve) the boiler ran on, and where each valve and
-/// floor loop was set.
+/// the doors shut, the Heizkurve the boiler ran on, and where each valve and floor loop was
+/// set.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BalancingRun {
     /// The first day of the run, from 08:00 UTC: the morning the conditions were set up.
     pub first_day: &'static str,
     /// The last whole day of the run, or `None` for one still going at the end of the data.
     pub last_day: Option<&'static str>,
-    /// The Heizkurve's slope and level on the boiler, Viessmann's Neigung and Niveau.
+    /// The Heizkurve's Neigung and Niveau on the boiler.
     pub neigung: f64,
     pub niveau: f64,
     /// The outside's daily mean over the run, in °C: the weather held steady for it.
@@ -911,9 +911,8 @@ fn by_heating(index: usize, (radiator, floor): (f64, f64)) -> f64 {
     if UNDERFLOOR[index] { floor } else { radiator }
 }
 
-/// The supply temperature a Viessmann Vitotronic's Heizkurve asks for, in °C, from
-/// its slope (Neigung), its level (Niveau), the normal room temperature set on it
-/// (Raumsoll) and the outside temperature.
+/// The supply temperature a Viessmann Vitotronic's Heizkurve asks for, in °C, from its
+/// Neigung, its Niveau, its Raumsoll and the outside temperature.
 pub fn vitotronic_supply(neigung: f64, niveau: f64, raumsoll: f64, outside: f64) -> f64 {
     let dar = outside - raumsoll;
     raumsoll + niveau - neigung * dar * (1.4347 + 0.021 * dar + 247.9e-6 * dar * dar)

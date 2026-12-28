@@ -80,8 +80,6 @@ fn places(text: &str, word: &str) -> Vec<Range<usize>> {
 
 /// Every word in `text` that the dictionary has another name for, with what is around it
 /// and the name to use instead.
-///
-/// A name may be explained in brackets behind it: `Heizkurve (heating curve)`.
 pub fn out_of_line(text: &str) -> Vec<String> {
     let mut text = plain(text);
     // Such a name is a name all the same.
@@ -92,9 +90,6 @@ pub fn out_of_line(text: &str) -> Vec<String> {
     for Entry { name, not, .. } in DICTIONARY.iter() {
         for place in not.iter().flat_map(|word| places(&text, word)) {
             let (before, after) = (&text[..place.start], &text[place.end..]);
-            if before.ends_with(&format!("{name} (")) && after.starts_with(')') {
-                continue;
-            }
             let start = before.char_indices().rev().nth(39).map_or(0, |(at, _)| at);
             let end = after
                 .char_indices()
@@ -346,10 +341,10 @@ mod tests {
     }
 
     #[test]
-    fn a_name_may_be_explained_in_brackets() {
-        assert!(out_of_line("the Heizkurve (heating curve) is set").is_empty());
-        assert!(out_of_line("the **Heizkurve** (heating curve) is set").is_empty());
+    fn a_name_is_not_explained_with_a_word_that_is_not_used_for_it() {
+        assert!(out_of_line("the Heizkurve is set").is_empty());
         assert_eq!(out_of_line("the heating curve is set").len(), 1);
+        assert_eq!(out_of_line("the **Heizkurve** (heating curve)").len(), 1);
     }
 
     #[test]

@@ -26,7 +26,7 @@ exceptions.
   and its example is `rooms.example.toml`.
 - **German only for what the owner's equipment or paperwork calls it.** The assumption is
   that the user already knows these words, such as "Heizkurve" and "Lastprofil": the English
-  output uses them as they are and need not explain them.
+  output uses them as they are and does not explain them.
 
 ## Dictionary
 

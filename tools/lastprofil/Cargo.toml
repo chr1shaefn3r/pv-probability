@@ -1,6 +1,6 @@
 [package]
 name = "lastprofil"
-description = "Write a house's own hourly load profile (Lastprofil) as the CSV a German solar calculator takes in place of the standard profile H0, from the power sensors a Home Assistant recorder database already holds"
+description = "Write a house's own hourly Lastprofil as the CSV a German solar calculator takes in place of the standard profile H0, from the power sensors a Home Assistant recorder database already holds"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

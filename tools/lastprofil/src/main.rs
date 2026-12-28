@@ -1,4 +1,4 @@
-//! Write a house's own load profile as the CSV a German solar calculator takes in place of
+//! Write a house's own Lastprofil as the CSV a German solar calculator takes in place of
 //! the standard profile H0, from a Home Assistant recorder database, and a report that
 //! compares the two.
 

@@ -1,6 +1,5 @@
-//! The Heizkurve (heating curve) of a Viessmann Vitotronic: the supply temperature it asks
-//! for at every outside temperature, set by its slope (Neigung), its level (Niveau) and the
-//! normal room temperature (Raumsoll).
+//! The Heizkurve of a Viessmann Vitotronic: the supply temperature it asks for at every
+//! outside temperature, set by its Neigung, its Niveau and its Raumsoll.
 //!
 //! The formula is the one commonly given for the Vitotronic controls:
 //!
@@ -26,9 +25,9 @@ use ha_rooms::rooms::Heating;
 pub const NEIGUNG: RangeInclusive<f64> = 0.2..=3.5;
 /// The Niveau a Vitotronic can be set to, in kelvin.
 pub const NIVEAU: RangeInclusive<f64> = -13.0..=40.0;
-/// The normal room temperature a Vitotronic can be set to, in °C.
+/// The Raumsoll a Vitotronic can be set to, in °C.
 pub const RAUMSOLL: RangeInclusive<f64> = 3.0..=37.0;
-/// The normal room temperature a Vitotronic comes set to, in °C.
+/// The Raumsoll a Vitotronic comes set to, in °C.
 pub const DEFAULT_RAUMSOLL: f64 = 20.0;
 /// A radiator's output grows with the water's excess over the room to this power: the
 /// figure EN 442 rates panel radiators with.
@@ -52,7 +51,7 @@ pub struct Heizkurve {
     pub neigung: f64,
     /// In kelvin: moves the supply up or down at every outside temperature alike.
     pub niveau: f64,
-    /// The normal room temperature, in °C.
+    /// In °C: the curve turns about it.
     pub raumsoll: f64,
 }
 
