@@ -24,8 +24,9 @@ exceptions.
   `<ID>`, and the long option beside the short one. An option with fixed choices lists them.
 - **A config file is called after its option**: `--rooms` reads the rooms file, `rooms.toml`,
   and its example is `rooms.example.toml`.
-- **German only for what the owner's equipment or paperwork calls it.** It is explained in
-  English once, where it first appears, and then used alone.
+- **German only for what the owner's equipment or paperwork calls it.** The assumption is
+  that the user already knows these words, such as "Heizkurve" and "Lastprofil": the English
+  output uses them as they are and need not explain them.
 
 ## Dictionary
 
