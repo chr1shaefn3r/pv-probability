@@ -271,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hole_longer_than_the_threshold_is_reported() {
+    fn an_outage_longer_than_the_threshold_is_reported() {
         let samples = vec![
             Sample::new(0, HOUR, 100.0),
             Sample::new(10 * HOUR, 11 * HOUR, 100.0),
@@ -287,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hole_below_the_threshold_is_ignored() {
+    fn an_outage_below_the_threshold_is_ignored() {
         let samples = vec![
             Sample::new(0, HOUR, 100.0),
             Sample::new(3 * HOUR, 4 * HOUR, 100.0),
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn overlapping_and_touching_samples_do_not_invent_outages() {
-        // A long sample that swallows the next two, then a real hole.
+        // A long sample that swallows the next two, then a real outage.
         let samples = vec![
             Sample::new(0, 10 * HOUR, 100.0),
             Sample::new(HOUR, 2 * HOUR, 100.0),
@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn coverage_describes_the_span_and_the_holes() {
+    fn coverage_describes_the_span_and_the_outages() {
         let base = ts("2025-06-01 00:00:00");
         let samples = vec![
             Sample::new(base, base + HOUR, 100.0),

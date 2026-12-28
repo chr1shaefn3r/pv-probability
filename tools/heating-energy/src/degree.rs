@@ -7,7 +7,7 @@
 //! * cooling degree days (CDD) = max(0, daily mean outside temperature - cooling base)
 //!
 //! With a 15 °C base, a day averaging 3 °C counts 12 HDD and a day averaging 16 °C none.
-//! Summed over a month they measure the weather's demand, so a house's consumption can be
+//! Summed over a month they measure the weather's demand, so a house's heating energy can be
 //! compared across months and years with the weather taken out.
 
 use std::collections::BTreeMap;

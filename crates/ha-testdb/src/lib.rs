@@ -20,7 +20,7 @@ pub const ENTITY: &str = "sensor.solar_power";
 pub const IMPORT_ENTITY: &str = "sensor.grid_import_power";
 pub const EXPORT_ENTITY: &str = "sensor.grid_export_power";
 
-/// The array and the whole house behind those grid sensors, for the load profile tool.
+/// The array and the whole house behind those grid sensors, for the Lastprofil tool.
 pub const INVERTER_ENTITY: &str = "sensor.inverter_power";
 pub const HOUSE_ENTITY: &str = "sensor.house_power";
 
@@ -446,7 +446,7 @@ pub fn synthetic_watts(ts: i64, rng: &mut Lcg, cloud_factor: f64) -> f64 {
 /// Which days of a synthetic history the recorder was actually up for.
 ///
 /// Real Home Assistant histories are not solid blocks: restarts, purges and SD card
-/// trouble leave holes, and a report has to survive them. The plans here let the tests
+/// trouble leave outages, and a report has to survive them. The plans here let the tests
 /// and the demo database reproduce that on purpose.
 #[derive(Debug, Clone, Default)]
 pub struct Outages {
@@ -543,7 +543,7 @@ pub fn insert_synthetic_history(
     metadata_id
 }
 
-/// A synthetic household load in watts: a base load with a morning and an evening peak.
+/// A synthetic household's consumption in watts: a base load with a morning and an evening peak.
 ///
 /// Real consumption peaks when the sun is low, which is exactly why a battery is worth
 /// anything - the surplus at noon and the demand at seven o'clock never meet.
@@ -1280,7 +1280,7 @@ mod tests {
     }
 
     #[test]
-    fn a_spotty_history_really_has_holes_in_it() {
+    fn a_spotty_history_really_has_outages_in_it() {
         let days = 200;
         let plan = Outages::spotty(days);
         let dense = synthetic_year_database("2025-01-01 00:00:00", days, 1);

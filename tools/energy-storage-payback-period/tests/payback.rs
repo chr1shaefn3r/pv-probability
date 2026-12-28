@@ -83,7 +83,7 @@ fn two_years_of_power_sensors_become_a_paired_hourly_timeline() {
     assert_eq!(paired.steps.len(), 730 * 24);
     assert_eq!(paired.dropped(), 0, "both sensors report every hour");
     assert!(paired.import_kwh > 0.0 && paired.export_kwh > 0.0);
-    // A household with a big array buys less than it would without one, but the evenings
+    // A household with a big array imports less than it would without one, but the evenings
     // and the winter still cost money.
     assert!(
         paired.import_kwh > paired.export_kwh,

@@ -338,13 +338,13 @@ fn run_title(
 
     let highest = facet.value(hour, run.start);
     let lowest = facet.value(hour, run.end);
-    let chance = if (highest - lowest).abs() < 5e-4 {
+    let probability = if (highest - lowest).abs() < 5e-4 {
         format_percent(highest)
     } else {
         format!("{} to {}", format_percent(lowest), format_percent(highest))
     };
 
-    format!("{} {hour:02}:00 - {power}: {chance}", facet.label)
+    format!("{} {hour:02}:00 - {power}: {probability}", facet.label)
 }
 
 #[cfg(test)]

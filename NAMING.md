@@ -38,21 +38,22 @@ exceptions.
 | **sensor** | what measures; **entity** only for its id, as in options and errors | - |
 | **thermometer** | a sensor for temperature | temperature sensor |
 | **outside** | the air around the house: `--outside-entity`, outside temperature | outdoor |
-| **outage** | time in which the recorder has no readings | gap |
+| **outage** | time in which the recorder has no readings | gap, hole |
 | **max gap** | how long a single raw reading is taken to hold: `--max-gap` | - |
 | **coverage** | the share of a day or slot that readings stand behind | - |
 | **timezone** | one word, as in `--tz <TZ>` | time zone |
-| **solar power** | what the solar array makes; PV only in the name `pv-probability` | photovoltaic |
-| **import** | energy drawn from the grid: `--import-entity` | bought, drawn from the grid |
-| **export** | energy fed into the grid: `--export-entity`; it earns the **feed-in price** | fed back, fed into the grid |
-| **consumption** | all the electricity the house uses: `--consumption-entity` | the house's load |
+| **solar power** | what the solar array makes; PV only in the name `pv-probability` | photovoltaic, production |
+| **import** | energy drawn from the grid: `--import-entity` | bought, drawn from the grid, taken from the grid |
+| **export** | energy fed into the grid: `--export-entity`; it earns the **feed-in price** | fed back, fed in, feeds in, fed the grid, fed into the grid |
+| **feed-in price** | what an exported kilowatt hour earns: `--feed-in-price` | feed-in tariff |
+| **consumption** | all the electricity the house uses: `--consumption-entity` | the house's load, household load |
 | **battery**, its **size** | the home battery and its nominal kWh: `--min-size`, `--sizes`; storage only in the tool's name | capacity |
-| **probability** | how often a power was reached: `--min-probability` | likelihood |
+| **probability** | how often a power was reached: `--min-probability` | likelihood, chance of |
 | **heatmap** | the plot of probabilities by hour and power | flame graph |
 | **heating energy** | the energy that heats the rooms; **water heating** is counted apart | - |
-| **heat loss coefficient** | W/K the building loses, the slope of the line | - |
+| **heat loss coefficient** | W/K the building loses, the slope of the line; written out, not "heat loss" | - |
 | **run** | one stretch of days of a hydronic balancing | - |
 | **Heizkurve** | the boiler's heating curve, set by **Neigung**, **Niveau** and **Raumsoll** | heating curve |
 | **underfloor** | a room heated by **floor loops** rather than radiators | floor heating |
-| **setting** | where a valve or loop is set: a **presetting** for a valve, l/min for a loop | - |
+| **setting** | where a valve or loop is set: a **presetting** for a valve, l/min for a loop; the insert is the part, not its setting | - |
 | **Lastprofil** | the hourly load profile a solar calculator takes; **H0** is the standard one | - |

@@ -251,10 +251,10 @@ With the demo's rooms, as [`rooms.example.toml`](rooms.example.toml) gives their
 the made-up meter, whose house was insulated in the summer of 2024:
 
 ```
-heat loss: 108 W/K over 16 heating months, the house kept at 20.5 °C - its 5 rooms weighted by 84 m² of floor; the sun and the household gave about 635 W for free
+heat loss coefficient: 108 W/K over 16 heating months, the house kept at 20.5 °C - its 5 rooms weighted by 84 m² of floor; the sun and the household gave about 635 W for free
   2022/23: 107 W/K at 20.5 °C over 4 months
-  2023/24: 111 W/K at 20.5 °C over 9 months; against 2022/23: kWh per degree day +6%, heat loss +3%, the house 0.1 K cooler - the building and how warm the house was kept alike
-  2024/25: 89 W/K at 20.7 °C over 3 months; against 2023/24: kWh per degree day -18%, heat loss -19%, the house 0.2 K warmer - mostly the building
+  2023/24: 111 W/K at 20.5 °C over 9 months; against 2022/23: kWh per degree day +6%, heat loss coefficient +3%, the house 0.1 K cooler - the building and how warm the house was kept alike
+  2024/25: 89 W/K at 20.7 °C over 3 months; against 2023/24: kWh per degree day -18%, heat loss coefficient -19%, the house 0.2 K warmer - mostly the building
 ```
 
 * **The house's temperature** is the rooms', weighted by their floor area: Σ(area ×

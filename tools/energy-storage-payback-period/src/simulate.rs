@@ -717,7 +717,7 @@ mod tests {
         };
         // Export is gifted: the whole avoided import is money saved.
         assert!((result.savings(0.35, 0.0) - 35.0).abs() < 1e-12);
-        // With a feed-in tariff the surplus was worth something, so less is gained.
+        // With a feed-in price the surplus was worth something, so less is gained.
         assert!((result.savings(0.35, 0.08) - 25.4).abs() < 1e-12);
     }
 

@@ -741,6 +741,8 @@ const DEGREE_CSS: &str = "
 .panel table { border-collapse: collapse; width: 100%; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
 .panel caption { text-align: left; color: var(--ink-muted); padding-bottom: 0.4rem; font-size: 0.78rem; }
 .panel th, .panel td { padding: 0.2rem 0.5rem; text-align: right; white-space: nowrap; }
+.panel .words { white-space: normal; }
+.panel td.words { min-width: 12rem; }
 .panel thead th { color: var(--ink-muted); font-weight: 500; border-bottom: 1px solid var(--border); }
 .panel thead th:first-child { text-align: left; }
 .panel tbody th, .panel tfoot th { text-align: left; font-weight: 500; color: var(--ink-secondary); }

@@ -1,5 +1,6 @@
 //! Heating energy from a Home Assistant recorder database: degree days, every room's
-//! temperature, what a degree day costs the house, its heat loss and an annual benchmark.
+//! temperature, what a degree day costs the house, its heat loss coefficient and an annual
+//! benchmark.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -646,7 +647,7 @@ fn heat_loss_lines(heat_loss: &HeatLoss) -> Vec<String> {
     );
     match &heat_loss.overall {
         Some(loss) => lines.push(format!(
-            "heat loss: {} over {} heating months, the house kept at {} - its {floor}{}",
+            "heat loss coefficient: {} over {} heating months, the house kept at {} - its {floor}{}",
             format_coefficient(loss.coefficient()),
             loss.months(),
             format_celsius(loss.house),
@@ -655,8 +656,8 @@ fn heat_loss_lines(heat_loss: &HeatLoss) -> Vec<String> {
             ))
         )),
         None => lines.push(format!(
-            "heat loss: not yet - {} heating month{} with the house's temperature known, its \
-             {floor}, and a line needs {}, milder and colder ones",
+            "heat loss coefficient: not yet - {} heating month{} with the house's temperature \
+             known, its {floor}, and a line needs {}, milder and colder ones",
             heat_loss.counted().count(),
             if heat_loss.counted().count() == 1 {
                 " has"
@@ -673,7 +674,8 @@ fn heat_loss_lines(heat_loss: &HeatLoss) -> Vec<String> {
             };
             let change = season.change.map_or(String::new(), |change| {
                 format!(
-                    "; against {}: kWh per degree day {}, heat loss {}, the house {} - {}",
+                    "; against {}: kWh per degree day {}, heat loss coefficient {}, the \
+                     house {} - {}",
                     season_label(change.before),
                     format_share(change.per_degree_day),
                     format_share(change.heat_loss),

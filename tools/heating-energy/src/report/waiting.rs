@@ -48,8 +48,8 @@ impl Section {
                  floor area."
             }
             Section::DegreeWarmer => {
-                "What keeping the house a degree warmer costs a season, from its own heat loss, \
-                 against the rule of thumb's 6%."
+                "What keeping the house a degree warmer costs a season, from its own heat loss \
+                 coefficient, against the rule of thumb's 6%."
             }
             Section::Benchmark => {
                 "A year's heating energy per m² of floor, on the scale an Energieausweis uses."

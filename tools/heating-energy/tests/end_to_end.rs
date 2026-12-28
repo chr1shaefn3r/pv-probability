@@ -1028,7 +1028,7 @@ fn rooms_with_a_floor_area_give_the_houses_heat_loss_coefficient() {
     // January to May and October to December are colder than the heating base.
     assert!(
         stdout.contains(
-            "heat loss: 150 W/K over 8 heating months, the house kept at 20 °C - its 2 rooms \
+            "heat loss coefficient: 150 W/K over 8 heating months, the house kept at 20 °C - its 2 rooms \
              weighted by 40 m² of floor"
         ),
         "{stdout}"
@@ -1054,7 +1054,19 @@ fn rooms_with_a_floor_area_give_the_houses_heat_loss_coefficient() {
     );
     let html = std::fs::read_to_string(out).unwrap();
     assert!(html.contains("<h3>Building or behaviour</h3>"));
-    assert!(html.contains("<strong>150 W/K</strong> heat loss, the house kept at <strong>20 °C"));
+    assert!(html.contains(
+        "<strong>150 W/K</strong> heat loss coefficient, the house kept at <strong>20 °C"
+    ));
+    for text in [&*stdout, &visible_text(&html)] {
+        let text = text.to_lowercase();
+        assert_eq!(
+            text.matches("heat loss").count(),
+            text.matches("heat loss coefficient").count(),
+            "the figure goes by its full name: {text}"
+        );
+    }
+    // What changed is said in words, which wrap rather than push the table off the page.
+    assert!(html.contains("<td class=\"words\">kWh per degree day "));
     // January: 20 kelvin for 744 hours.
     assert!(
         html.contains("<td>20 °C</td><td>14,880</td><td>yes</td>"),
@@ -1137,7 +1149,7 @@ fn rooms_without_a_floor_area_say_how_to_get_the_heat_loss() {
         ),
         "{stdout}"
     );
-    assert!(!stdout.contains("heat loss:"));
+    assert!(!stdout.contains("heat loss coefficient:"));
     let html = std::fs::read_to_string(scratch.path("report.html")).unwrap();
     // Every heading is there, those without their data saying what they need.
     for heading in [

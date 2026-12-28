@@ -600,7 +600,7 @@ fn month_table(energy: &Energy, heat_loss: Option<&HeatLoss>) -> String {
     if heat_loss.is_some() {
         html.push_str(
             "<th scope=\"col\">House at</th><th scope=\"col\">Degree-hours</th>\
-             <th scope=\"col\">In the heat loss</th>",
+             <th scope=\"col\" class=\"words\">In the heat loss coefficient</th>",
         );
     }
     html.push_str("</tr></thead><tbody>");
@@ -705,8 +705,8 @@ fn building_or_behaviour(heat_loss: &HeatLoss) -> String {
     };
     let _ = write!(
         html,
-        "<p class=\"headline\"><strong>{}</strong> heat loss, the house kept at <strong>{}\
-         </strong> over {} heating months{}.</p>",
+        "<p class=\"headline\"><strong>{}</strong> heat loss coefficient, the house kept at \
+         <strong>{}</strong> over {} heating months{}.</p>",
         escape(&format_coefficient(overall.coefficient())),
         escape(&format_celsius(overall.house)),
         overall.months(),
@@ -722,7 +722,7 @@ fn building_or_behaviour(heat_loss: &HeatLoss) -> String {
         "<div class=\"table-scroll\"><table><caption>Per heating season: the heat loss \
          coefficient over its heating months, and what changed against the season before.\
          </caption><thead><tr><th scope=\"col\">Season</th><th scope=\"col\">Months</th>\
-         <th scope=\"col\">House at</th><th scope=\"col\">Heat loss</th>\
+         <th scope=\"col\">House at</th><th scope=\"col\">Heat loss coefficient</th>\
          <th scope=\"col\">Against the season before</th><th scope=\"col\">What changed</th>\
          </tr></thead><tbody>",
     );
@@ -745,7 +745,7 @@ fn building_or_behaviour(heat_loss: &HeatLoss) -> String {
             |change| {
                 (
                     format!(
-                        "kWh per degree day {}, heat loss {}, {}",
+                        "kWh per degree day {}, heat loss coefficient {}, {}",
                         format_share(change.per_degree_day),
                         format_share(change.heat_loss),
                         format_warmer(change.house)
@@ -756,8 +756,8 @@ fn building_or_behaviour(heat_loss: &HeatLoss) -> String {
         );
         let _ = write!(
             html,
-            "<tr><th scope=\"row\">{}</th><td>{counted}</td><td>{}</td><td>{}</td><td>{}</td>\
-             <td>{}</td></tr>",
+            "<tr><th scope=\"row\">{}</th><td>{counted}</td><td>{}</td><td>{}</td>\
+             <td class=\"words\">{}</td><td class=\"words\">{}</td></tr>",
             escape(&season_label(season.start_year)),
             escape(&house),
             escape(&coefficient),

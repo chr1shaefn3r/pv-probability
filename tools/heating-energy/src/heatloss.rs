@@ -310,7 +310,7 @@ impl SeasonLoss {
     }
 }
 
-/// Everything the report and the terminal say about heat loss.
+/// Everything the report and the terminal say about the heat loss coefficient.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeatLoss {
     /// Floor area the house's temperature is weighted by, in m².

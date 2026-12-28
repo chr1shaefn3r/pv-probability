@@ -67,10 +67,10 @@ fn main() -> Result<()> {
         &outages,
     );
 
-    // The grid meter the payback tool reads: a household load against the same array.
+    // The grid meter the payback tool reads: a household's consumption against the same array.
     testdb::insert_synthetic_grid_power(&conn, start, days, 0xC0FFEE, &outages);
 
-    // The whole house behind that meter, for the load profile tool.
+    // The whole house behind that meter, for the Lastprofil tool.
     testdb::insert_synthetic_house_power(&conn, start, days, 0xC0FFEE, &outages);
 
     // The thermometers the heating tool reads: one outside, one per room.

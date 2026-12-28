@@ -166,7 +166,7 @@ fn missing_hours_are_filled_with_the_average_of_their_hour() {
     let rows = rows(&scratch.path("lastprofil.csv"));
     assert!(
         rows.iter().all(|(_, value)| value.is_some()),
-        "no hole left"
+        "every hour is filled"
     );
 
     // 20 April 2020 lies in the outage, 10 July does not.

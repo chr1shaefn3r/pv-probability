@@ -90,7 +90,7 @@ fn midday_summer_power_is_far_more_likely_than_midday_winter_power() {
     let december_noon = december.value(13, bucket);
     assert!(
         june_noon > 0.3,
-        "June has only a {june_noon:.3} chance of 2 kW at 13:00"
+        "June has only a {june_noon:.3} probability of 2 kW at 13:00"
     );
     assert!(
         december_noon < june_noon / 2.0,
@@ -505,7 +505,7 @@ fn the_outage_is_found_with_the_right_length() {
         "expected the nine day outage, found {days:.2} days"
     );
 
-    // The weekly single-day holes are exactly a day long, so they are reported too - and
+    // The weekly single-day outages are exactly a day long, so they are reported too - and
     // nothing else is.
     for outage in &coverage.outages {
         let length = outage.seconds() as f64 / 86_400.0;
@@ -516,7 +516,7 @@ fn the_outage_is_found_with_the_right_length() {
     }
     assert!(
         coverage.outages.len() > 5,
-        "the weekly holes should be visible too"
+        "the weekly outages should be visible too"
     );
 }
 
@@ -539,7 +539,7 @@ fn coverage_counts_days_rather_than_readings() {
     assert!(coverage.needs_caution());
     assert!(coverage.day_fraction() < 1.0);
 
-    // June lost nine days in one block plus its share of the weekly holes.
+    // June lost nine days in one block plus its share of the weekly outages.
     let june = analysis.facet(5).expect("June");
     assert_eq!(june.possible_days, 30);
     assert!(

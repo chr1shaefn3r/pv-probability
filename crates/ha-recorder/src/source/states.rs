@@ -3,7 +3,7 @@
 //! Rows here are written whenever the sensor changes, so they are not evenly spaced.
 //! Counting rows would over-weight the volatile parts of the day; instead each reading is
 //! weighted by how long it stayed in effect, up to `--max-gap` so that a recorder outage
-//! does not get counted as hours of steady production.
+//! does not get counted as hours of a steady reading.
 
 use anyhow::Result;
 use rusqlite::Connection;
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn caps_readings_at_the_max_gap_so_outages_are_not_counted_as_production() {
+    fn caps_readings_at_the_max_gap_so_outages_are_not_counted_as_a_steady_reading() {
         // Four hours between readings, but the sensor only vouches for 15 minutes.
         let readings = vec![(0, Some(4_000.0)), (14_400, Some(10.0))];
         let samples = samples_from_readings(&readings, 900);

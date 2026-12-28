@@ -43,7 +43,7 @@ first line has it.
 
 ## Which sensors
 
-The profile is what the *house* uses, not what it buys. There are three ways to say where
+The profile is what the *house* uses, not what it imports. There are three ways to say where
 that is measured:
 
 | The house has | Give |
@@ -59,7 +59,7 @@ are worth knowing about it:
   battery: it would count charging it as consumption and miss what the house draws from
   it. Most battery inverters report the house's consumption as a sensor of its own.
 * **An inverter that goes to sleep** reports nothing at night. Before its first reading of
-  a day and after its last one it counts as making nothing. A hole between two readings,
+  a day and after its last one it counts as making nothing. An outage between two readings,
   or a whole day without any, was not measured.
 
 The balance of an hour can come out slightly below zero where the meters disagree. It
@@ -102,7 +102,7 @@ day**: a missing 18:00 is the mean of every 18:00 in the profile. The console an
 report both say how many hours that was.
 
 This is an average over all the months that were measured, so it knows the time of day but
-not the season. For the odd hole that hardly matters. For a whole missing winter it does:
+not the season. For the odd outage that hardly matters. For a whole missing winter it does:
 a house with a heat pump, measured from April to September only, gets a January that looks
 like its summer. The report draws the months that are mostly averages pale and says so,
 and a full year of history cures it. Even that leaves a day or two around New Year to be

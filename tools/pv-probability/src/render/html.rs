@@ -383,7 +383,7 @@ fn season_window(analysis: &Analysis, season: &SeasonColumns, options: &PageOpti
                 escape(&hour_label(latest)),
                 escape(&power),
                 escape(&criterion),
-                // A span with holes in it must not read as an unbroken block.
+                // A span in which some hours fall short must not read as an unbroken block.
                 if window.contiguous {
                     ""
                 } else {

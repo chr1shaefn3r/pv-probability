@@ -50,7 +50,7 @@ scp homeassistant.local:/config/home-assistant_v2.db ha.db
 
 Each finishes by printing the command that opens its report, ready to paste.
 
-No Home Assistant to hand? Generate a synthetic one, either solid or full of holes. It
+No Home Assistant to hand? Generate a synthetic one, either solid or full of outages. It
 carries a solar power sensor, an energy counter, a pair of grid meters, a sensor for the
 whole house's consumption, an outside thermometer and one in each room of a two-storey
 house, so every tool has something to read. Its days start on 1 January 2023; 790 of them
@@ -75,9 +75,9 @@ cargo run --release -p hydronic-balancing -- --db demo.db \
 
 ## Finding the right entity
 
-The tools read **measurements**: power sensors for the solar, battery and load
-profile tools, thermometers for the heating ones. Home Assistant usually exposes **two**
-sensors per metered device, and only one of them is any use here:
+The tools read **measurements**: power sensors for the solar, battery and Lastprofil tools,
+thermometers for the heating ones. Home Assistant usually exposes **two** sensors per
+metered device, and only one of them is any use here:
 
 | Sensor | Unit | `state_class` | What it holds | Readable |
 |---|---|---|---|---|

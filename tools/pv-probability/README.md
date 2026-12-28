@@ -24,8 +24,8 @@ on](#the-reliable-window).
 
 *(The screenshots come from the synthetic `spotty` [demo
 database](../../README.md#quick-start) - half a year of history with outages in it - not
-from real production data. The grey strip under each plot and the "History" block at the
-foot of the page are what that partial history looks like; see [Partial history and
+from a real house. The grey strip under each plot and the "History" block at the foot of
+the page are what that partial history looks like; see [Partial history and
 outages](#partial-history-and-outages).)*
 
 It is one of the [Home Assistant energy analyzer](../../README.md) tools: see there for
@@ -54,7 +54,7 @@ open /home/you/pv-probability.html
 ## Partial history and outages
 
 This is written for a real recorder database, which is rarely a tidy block of years. Less
-than a year of history, and holes in the middle of it, are the normal case.
+than a year of history, and outages in the middle of it, are the normal case.
 
 **What the tool does about it**
 
@@ -88,15 +88,15 @@ Two knobs are worth knowing:
 
 * `--min-days 1` shows everything, however thin. `--min-days 10` is strict.
 * `--outage-threshold-hours 6` catches shorter outages. The default of 24 exists because many
-  inverters report `unavailable` all night, and a 14 hour nightly hole would otherwise fill
-  the report with "outages". If your sensor reports 0 W at night instead, lower it.
+  inverters report `unavailable` all night, and those 14 hours would otherwise fill the
+  report with nightly outages. If your sensor reports 0 W at night instead, lower it.
 
 ## How the numbers are computed
 
 * **Time-weighted, not row-weighted.** Every reading is weighted by how long it was in
   effect, so a sensor that reports rapidly at noon and rarely at dusk does not skew the
   result. Raw states are carried forward until the next reading, capped at `--max-gap`
-  (default 15 minutes) so a recorder outage is not counted as hours of steady production.
+  (default 15 minutes) so a recorder outage is not counted as hours of steady solar power.
   A statistics row counts as its hour, a short-term row as its five minutes.
 * **Split at local hour boundaries.** A reading in effect from 13:50 to 14:20 contributes
   10 minutes to hour 13 and 20 minutes to hour 14.

@@ -11,7 +11,7 @@ pub const SECONDS_PER_YEAR: f64 = 365.2425 * 86_400.0;
 /// What energy and batteries cost.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Economics {
-    /// Price of a kilowatt hour taken from the grid.
+    /// Price of an imported kilowatt hour.
     pub price_per_kwh: f64,
     /// What an exported kilowatt hour earns. Zero when the export is gifted.
     pub feed_in_price: f64,
@@ -82,7 +82,7 @@ pub struct SizeResult {
     pub annual_savings: f64,
     pub investment: f64,
     pub payback_years: Option<f64>,
-    /// Share of the imported energy this battery avoided buying, 0..=1.
+    /// Share of the import this battery avoided, 0..=1.
     pub import_reduction: f64,
     pub cycles_per_year: f64,
     /// What the step up from the previous size, on its own, takes to pay for itself.
@@ -269,7 +269,7 @@ mod tests {
         }
     }
 
-    /// `days` copies of a day that exports 8 kWh at noon and buys 6 kWh in the evening.
+    /// `days` copies of a day that exports 8 kWh at noon and imports 6 kWh in the evening.
     fn history(days: i64) -> Paired {
         let mut steps = Vec::new();
         for day in 0..days {

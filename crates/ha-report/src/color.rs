@@ -125,7 +125,7 @@ pub fn coverage_tokens(dark: bool) -> String {
 /// Which colour level a probability lands in, or `None` when it is below
 /// `min_probability` and should be left blank.
 ///
-/// `gamma` shapes the mapping: below 1 it stretches the low end, so a 5% chance of
+/// `gamma` shapes the mapping: below 1 it stretches the low end, so a 5% probability of
 /// 4 kW at 15:00 is still visible instead of disappearing into the lightest step.
 pub fn level(probability: f64, levels: usize, gamma: f64, min_probability: f64) -> Option<usize> {
     if !probability.is_finite() || probability <= 0.0 || probability < min_probability {

@@ -962,10 +962,10 @@ mod tests {
         assert_eq!(strict.hours(), Some((9, 16)));
         assert!(
             !strict.contiguous,
-            "the window has a hole at 10:00 and must say so"
+            "10:00 falls short in the middle of the window, which must say so"
         );
 
-        // Relaxing the question closes the hole.
+        // Relaxing the question lets 10:00 back in.
         let relaxed = window_of(&columns, 100.0, 0.99);
         assert!(relaxed.contiguous);
     }

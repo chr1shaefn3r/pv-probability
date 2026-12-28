@@ -4,7 +4,7 @@
 //! Every day of it is therefore taken from the measured day of the same weekday nearest to
 //! its date, never more than three days off, so that weekends stay weekends and January
 //! stays January. Every measured year offers one such day, and the latest one that
-//! recorded the hour is used, so a hole in this year is first filled from the year before.
+//! recorded the hour is used, so an outage in this year is first filled from the year before.
 //! What no year measured gets the average of its hour of the day.
 
 use chrono::{Datelike, Days, NaiveDate};
@@ -237,7 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn the_latest_year_counts_and_an_older_one_fills_its_holes() {
+    fn the_latest_year_counts_and_an_older_one_fills_its_outages() {
         // 10 June 2020 is a Wednesday: 11 June 2025 and 12 June 2024 stand for it.
         let consumption = measured("2024-01-01", "2026-01-01", |day, hour| {
             let missed = day == date("2025-06-11") && hour == 7;

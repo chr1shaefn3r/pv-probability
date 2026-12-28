@@ -14,14 +14,14 @@
 //! first_day = 2025-01-06
 //! last_day = 2025-01-10
 //! heizkurve = { neigung = 1.4, niveau = 0 }
-//! comment = "Every thermostat head off, every valve insert fully open, as found."
+//! comment = "Every thermostat head off, every valve fully open, as found."
 //!
 //! [[run]]
 //! first_day = 2025-01-13
 //! last_day = 2025-01-17
 //! heizkurve = { neigung = 1.4, niveau = -2 }
 //! targets = { Bedroom = 18 }
-//! comment = "Niveau 0 to -2. Bedroom insert 6 to 3."
+//! comment = "Niveau 0 to -2. Bedroom presetting 6 to 3."
 //! ```
 //!
 //! `[targets]` holds for every run, and a run's own `targets` for that run alone. A room

@@ -773,7 +773,7 @@ mod tests {
         }
     }
 
-    /// A year of a day that exports 8 kWh around noon and buys 6 kWh in the evening.
+    /// A year of a day that exports 8 kWh around noon and imports 6 kWh in the evening.
     fn paired(days: i64) -> Paired {
         let mut steps = Vec::new();
         for day in 0..days {
@@ -968,7 +968,7 @@ mod tests {
         assert!(html.contains("2 where one of them covered too little"));
         assert!(
             html.contains("grid import avoided rather than as self-sufficiency"),
-            "the report must not claim knowledge of the household load"
+            "the report must not claim knowledge of the house's consumption"
         );
     }
 

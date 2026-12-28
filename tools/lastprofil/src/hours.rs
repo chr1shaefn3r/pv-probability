@@ -63,7 +63,7 @@ pub fn sensor_hours(samples: &[Sample], tz: Tz) -> SensorHours {
 pub enum Meters {
     /// One sensor that measures the whole house.
     House(SensorHours),
-    /// The grid meter of a house without solar power: all it uses, it buys.
+    /// The grid meter of a house without solar power: all it uses is imported.
     Grid { import: SensorHours },
     /// The grid meter and the array of a house with solar power.
     Solar {
@@ -122,7 +122,7 @@ impl Consumption {
             };
             let used = imported + made - exported;
             if used < 0.0 && asleep {
-                // Something fed the grid while the inverter was silent, so it was not
+                // Something was exported while the inverter was silent, so it was not
                 // asleep but unrecorded.
                 continue;
             }
@@ -198,8 +198,8 @@ fn awake_hours(solar: &SensorHours) -> BTreeMap<DayNumber, (u8, u8)> {
 ///
 /// Many inverters switch off with the sun and report nothing until morning. From the
 /// day's first reading back and from its last one on, the time without readings is that
-/// sleep, and made nothing. A hole between two readings, or a day without any, is a
-/// recording that failed: nobody knows what the array made then.
+/// sleep, and made nothing. An outage between two readings, or a day without any, is
+/// a recording that failed: nobody knows what the array made then.
 fn made_asleep(
     (day, hour): LocalHour,
     covered: Covered,
@@ -377,8 +377,8 @@ mod tests {
     }
 
     #[test]
-    fn a_silent_inverter_cannot_have_fed_the_grid() {
-        // It dies at 01:00 with the sun up: the meter still counts what it feeds in.
+    fn a_silent_inverter_cannot_have_exported() {
+        // It dies at 01:00 with the sun up: the meter still counts what it exports.
         let house = solar_house(
             &[0.0, 0.0, 100.0],
             &[2_000.0, 2_000.0, 0.0],
@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(
             hours,
             [0, 2],
-            "01:00 fed in 2 kWh nobody measured the making of"
+            "01:00 exported 2 kWh nobody measured the making of"
         );
         assert_eq!(house.below_zero_hours, 0);
     }
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn the_calendar_behind_it_counts_local_days() {
-        // 20 hours of 10 June, a day's hole, then three hours of 12 June.
+        // 20 hours of 10 June, a day's outage, then three hours of 12 June.
         let mut samples = hourly(JUNE, &[100.0; 20]);
         samples.extend(hourly("2024-06-11 22:00:00", &[100.0; 3]));
         let house = Consumption::measure(&Meters::House(sensor_hours(&samples, Berlin)));
@@ -415,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn the_repeated_hour_leaves_no_hole_in_the_samples() {
+    fn the_repeated_hour_leaves_no_outage_in_the_samples() {
         let house =
             Consumption::measure(&Meters::House(sensor("2024-10-26 22:00:00", &[100.0; 25])));
         let samples = house.samples(Berlin);
