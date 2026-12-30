@@ -184,15 +184,54 @@ pub struct RoomSettling {
     pub to_go: f64,
     /// The share of the way it had come from the run's first day: 1 when settled.
     pub share: f64,
+    /// Where it was heading, in °C: its daily means come closer to it every day.
+    pub settles_at: f64,
+    /// Where the curve its daily means follow starts, on the run's first day, in °C.
+    pub first: f64,
+    /// The share of the way left it keeps every day: 0 for a room there the next day.
+    pub ratio: f64,
 }
 
 impl RoomSettling {
-    /// A room that had settled, its daily means all alike.
-    pub const SETTLED: RoomSettling = RoomSettling {
-        range: 0.0,
-        to_go: 0.0,
-        share: 1.0,
-    };
+    /// A room that had settled at `settles_at`, its daily means over the days read `range`
+    /// apart.
+    pub fn settled(range: f64, settles_at: f64) -> RoomSettling {
+        RoomSettling {
+            range,
+            to_go: 0.0,
+            share: 1.0,
+            settles_at,
+            first: settles_at,
+            ratio: 0.0,
+        }
+    }
+
+    /// Where the curve its daily means follow stands on `day`, counted from the run's first
+    /// as 0, in °C.
+    pub fn at(&self, day: usize) -> f64 {
+        self.settles_at + (self.first - self.settles_at) * self.ratio.powi(day as i32)
+    }
+
+    /// The share of the way it would have come, read over the `days` ending on `last`, by
+    /// the curve it follows.
+    pub fn share_on(&self, last: usize, days: usize) -> f64 {
+        if (self.first - self.settles_at).abs() < 1e-12 {
+            return 1.0;
+        }
+        let from = (last + 1).saturating_sub(days);
+        let left = (from..=last)
+            .map(|day| self.ratio.powi(day as i32))
+            .sum::<f64>()
+            / (last + 1 - from) as f64;
+        1.0 - left
+    }
+
+    /// The first day a run read over `days` would have it `min_settled` of the way, by the
+    /// curve it follows, counted from the run's first as 0; `None` beyond two months.
+    pub fn counts_on(&self, days: usize, min_settled: f64) -> Option<usize> {
+        (days.saturating_sub(1)..days + 60)
+            .find(|last| self.share_on(*last, days) >= min_settled - 1e-9)
+    }
 }
 
 /// The slowest a room is taken to settle: it closes at least this share of the way left
@@ -512,11 +551,11 @@ fn settling(days: &[Day], from: usize, settings: Settings) -> Settling {
 fn room_settling(means: &[f64], from: usize, band: f64) -> RoomSettling {
     let read = &means[from..];
     let range = range(read.iter().copied()).unwrap_or(0.0);
+    // Its own mean over the days read: the figure it is read at.
+    let reading = read.iter().sum::<f64>() / read.len() as f64;
+    let settled = RoomSettling::settled(range, reading);
     if range <= band + 1e-9 {
-        return RoomSettling {
-            range,
-            ..RoomSettling::SETTLED
-        };
+        return settled;
     }
     // The closest curve `settles + moves · ratio^day`, by least squares: for every ratio
     // tried, `settles` and `moves` are a straight line through the means against
@@ -524,7 +563,7 @@ fn room_settling(means: &[f64], from: usize, band: f64) -> RoomSettling {
     const STEPS: u32 = 180;
     let count = means.len() as f64;
     let mean = means.iter().sum::<f64>() / count;
-    let (mut moves, mut ratio, mut least) = (0.0, 0.0, f64::INFINITY);
+    let (mut settles_at, mut moves, mut ratio, mut least) = (mean, 0.0, 0.0, f64::INFINITY);
     for step in 0..=STEPS {
         let tried = SLOWEST_RATIO * f64::from(step) / f64::from(STEPS);
         let powers: Vec<f64> = (0..means.len()).map(|day| tried.powi(day as i32)).collect();
@@ -549,26 +588,24 @@ fn room_settling(means: &[f64], from: usize, band: f64) -> RoomSettling {
             .map(|(power, value)| (value - level - slope * power).powi(2))
             .sum();
         if misfit < least - 1e-12 {
-            (moves, ratio, least) = (slope, tried, misfit);
+            (settles_at, moves, ratio, least) = (level, slope, tried, misfit);
         }
     }
     // A room that moved less than the band all told has settled as far as anyone can tell:
     // its means only follow the weather.
     if moves.abs() <= band {
-        return RoomSettling {
-            range,
-            ..RoomSettling::SETTLED
-        };
+        return settled;
     }
-    // The share of the move still left on the days read, on average.
-    let left = (from..means.len())
-        .map(|day| ratio.powi(day as i32))
-        .sum::<f64>()
-        / read.len() as f64;
+    // The curve says where the room started and where it settles; its reading says how far
+    // along it was.
+    let left = (reading - settles_at) / moves;
     RoomSettling {
         range,
-        to_go: -moves * left,
-        share: 1.0 - left,
+        to_go: settles_at - reading,
+        share: (1.0 - left).clamp(0.0, 1.0),
+        settles_at,
+        first: settles_at + moves,
+        ratio,
     }
 }
 
@@ -1027,6 +1064,48 @@ mod tests {
         assert_eq!(settling.widest, Some(0));
         assert_eq!(settling.share, living.share);
         assert!(!settling.enough, "short of 80%");
+        // The curve it follows: from 21 °C on the first day towards 25 °C, keeping three
+        // quarters of the way left every day.
+        assert!(
+            (living.settles_at - 25.0).abs() < 0.01,
+            "{}",
+            living.settles_at
+        );
+        assert!((living.first - 21.0).abs() < 0.01, "{}", living.first);
+        assert!((living.ratio - 0.75).abs() < 1e-9, "{}", living.ratio);
+        assert!((living.at(2) - climb[2]).abs() < 0.01);
+        // Read over its last three days, it would have come far enough by the eighth day.
+        assert!((living.share_on(4, 3) - living.share).abs() < 1e-9);
+        assert_eq!(living.counts_on(3, 0.8), Some(7));
+        // A settled room is where it settles from the first day on.
+        assert_eq!(bedroom.counts_on(3, 0.8), Some(2));
+        assert!((bedroom.settles_at - 19.033_333).abs() < 1e-5);
+        assert_eq!(bedroom.at(0), bedroom.settles_at);
+    }
+
+    #[test]
+    fn a_room_is_read_by_its_own_mean_and_heads_where_its_curve_does() {
+        // The same climb, its last day a tenth warmer than the curve would have it.
+        let outside = days("2025-01-06", &[0.0; 5]);
+        let mut climb: Vec<f64> = (0..5).map(|day| 25.0 - 4.0 * 0.75_f64.powi(day)).collect();
+        climb[4] += 0.1;
+        let result = &radiators(
+            vec![run(1, "2025-01-06", None, &[21.0])],
+            &outside,
+            &[days("2025-01-06", &climb)],
+        )[0];
+        let living = result.settled.as_ref().unwrap().settling.rooms[0].unwrap();
+        // How far it still had to go and how far it had come are told from its mean over
+        // the days read - the figure the report reads it at - against the curve's start and
+        // end.
+        let mean = climb[2..].iter().sum::<f64>() / 3.0;
+        assert!((living.to_go - (living.settles_at - mean)).abs() < 1e-9);
+        let share = (mean - living.first) / (living.settles_at - living.first);
+        assert!(
+            (living.share - share).abs() < 1e-9,
+            "{} {share}",
+            living.share
+        );
     }
 
     #[test]
@@ -1299,7 +1378,7 @@ mod tests {
             status: Status::Read { from: 0 },
             settled: Some(Settled {
                 settling: Settling {
-                    rooms: vec![Some(RoomSettling::SETTLED); 5],
+                    rooms: vec![Some(RoomSettling::settled(0.0, 20.0)); 5],
                     share: 1.0,
                     slowest: None,
                     widest: None,

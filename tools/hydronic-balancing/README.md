@@ -273,11 +273,12 @@ but not to what, and assumes the reference room's valve stays fully open.
   last three days.
 * **A room still moving is read by how it was slowing.** A room settles by closing about
   the same share of the way left every day, so the curve of that kind closest to its daily
-  means since the run's first day says where it was heading: how far it still had to go,
-  and what share of the way it had come. A room whose means stayed within the 0.4 K, or that
-  moved less than that all told, has settled. The run is as settled as its slowest room -
-  "85% settled: Bedroom got within about 0.2 K of where it settles" - and the report says
-  how far apart that room's means still lay over the days read.
+  means since the run's first day says where it started and where it was heading. Its mean
+  over the days read - the figure it is read at - then says how far it still had to go,
+  and what share of the way it had come. A room whose means stayed within the 0.4 K, or
+  that moved less than that all told, has settled. The run is as settled as its slowest
+  room - "85% settled: Bedroom got within about 0.2 K of where it settles" - and the report
+  says how far apart that room's means still lay over the days read.
 * **The verdicts come either way; a run counts once it is settled enough.** Every run read
   says what to throttle, where to set every valve and loop and what the curve should do,
   from where the rooms were - a run still settling as what it says so far. It counts
@@ -309,6 +310,15 @@ but not to what, and assumes the reference room's valve stays fully open.
   throttling: the spread between rooms shifts with the weather, a room kept cooler running
   warmer in the mild, and the valves have to suit the cold. A mild run is worth most for
   the curve's slope.
+
+A run not settled all the way draws its slowest room beside what it says about it: the
+room's daily means against its target since the run's first day, their mean over the days
+read across those days, the curve they follow carried on past the last day, and the
+corridor its mean has to reach for the run to count - 80% of the way to where the room
+settles, on either side of it. Where the run is still going, the curve runs on to the day
+it would count, and the text says when that is. Hovering a day gives its mean.
+
+![A run 53% settled: the bedroom's daily means falling towards where it settles, their mean over the three days read still above the corridor that counts, and the day the run would count by how it was slowing](docs/settling-light.png)
 
 ## Data missing
 

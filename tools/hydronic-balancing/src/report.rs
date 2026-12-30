@@ -1186,25 +1186,290 @@ fn settling_note(
     );
     let floors = " Old walls and heated floors hold days of heat, so a room can creep on a \
                   little each day long after the valves were opened.";
-    if settling.enough {
-        format!(
-            "<p class=\"note settling\">{got}{moved} {enough} is enough: the run counts towards \
-             the Heizkurve and how the valves act. Its figures are where the rooms were, the \
-             last of the way still to come.</p>"
+    // When the run would count, by the curve the slowest room follows.
+    let counts = slow
+        .counts_on(settled.days, settings.min_settled)
+        .zip(first)
+        .map(|(day, first)| day_month(first + chrono::Days::new(day as u64)))
+        .filter(|_| !settling.enough);
+    let (class, text) = if settling.enough {
+        (
+            "verdict settling",
+            format!(
+                "{got}{moved} {enough} is enough: the run counts towards the Heizkurve and how \
+                 the valves act. Its figures are where the rooms were, the last of the way still \
+                 to come."
+            ),
         )
     } else if result.still_going() {
-        format!(
-            "<div class=\"verdict waiting\"><p>{got}{moved} Keep the conditions and read again \
-             tomorrow: the run counts towards the Heizkurve and how the valves act once every \
-             room has come {enough} of the way. What it says so far is below.{floors}</p></div>"
+        (
+            "verdict settling waiting",
+            format!(
+                "{got}{moved} Keep the conditions and read again tomorrow: the run counts towards \
+                 the Heizkurve and how the valves act once every room has come {enough} of the \
+                 way - once {}'s mean over the days read is inside the corridor{}. What it says \
+                 so far is below.{floors}",
+                escape(rooms[slowest].name),
+                counts
+                    .map(|day| format!(", about {} by how it was slowing", escape(&day)))
+                    .unwrap_or_default()
+            ),
         )
     } else {
-        format!(
-            "<div class=\"verdict waiting\"><p>{got}{moved} The run ended short of the {enough} \
-             that counts, so it does not count towards the Heizkurve or how the valves act; what \
-             it says is below all the same. Repeat it for longer to count it.{floors}</p></div>"
+        (
+            "verdict settling waiting",
+            format!(
+                "{got}{moved} The run ended short of the {enough} that counts, so it does not count \
+                 towards the Heizkurve or how the valves act; what it says is below all the same. \
+                 Repeat it for longer to count it.{floors}"
+            ),
         )
+    };
+    format!(
+        "<div class=\"{class}\"><div class=\"settling-text\"><p>{text}</p></div>\
+         <figure class=\"settling-figure\">{}<ul class=\"key\"><li><span class=\"swatch \
+         means\" aria-hidden=\"true\"></span>{}'s daily means, filled on the days read</li>\
+         <li><span class=\"swatch reading\" aria-hidden=\"true\"></span>Their mean over the days \
+         read</li><li><span class=\"swatch fit\" aria-hidden=\"true\"></span>The curve they \
+         follow</li><li><span class=\"swatch corridor\" aria-hidden=\"true\"></span>{enough} of \
+         the way to where it settles</li></ul></figure></div>",
+        settling_chart(result, settled, slowest, rooms[slowest].name, settings),
+        escape(rooms[slowest].name)
+    )
+}
+
+// The settling chart's geometry, in user units; the viewBox scales to its column.
+const SETTLING_WIDTH: f64 = 440.0;
+const SETTLING_LEFT: f64 = 42.0;
+const SETTLING_RIGHT: f64 = 24.0;
+const SETTLING_TOP: f64 = 26.0;
+const SETTLING_HEIGHT: f64 = 160.0;
+const SETTLING_BOTTOM: f64 = 28.0;
+
+/// A room's daily means against its target from the run's first day on, the curve they
+/// follow - on past the last day, to the day the run would count - and the corridor the
+/// run's reading has to reach for it to count: `min_settled` of the way to where the room
+/// settles, on either side of it.
+fn settling_chart(
+    result: &RunResult,
+    settled: &Settled,
+    room: usize,
+    name: &str,
+    settings: Settings,
+) -> String {
+    let (Some(settling), Some(first)) = (
+        settled.settling.rooms[room],
+        result.days.first().map(|day| day.date),
+    ) else {
+        return String::new();
+    };
+    let target = result.run.targets[room];
+    let means: Vec<f64> = result
+        .days
+        .iter()
+        .filter_map(|day| day.rooms[room])
+        .map(|mean| mean - target)
+        .collect();
+    if means.is_empty() {
+        return String::new();
     }
+    let last = means.len() - 1;
+    let from = match result.status {
+        Status::Read { from } => from,
+        _ => last + 1 - settled.days.min(last + 1),
+    };
+    // The curve on to the day the run would count, two weeks at most, two days at least.
+    let counts = settling
+        .counts_on(settled.days, settings.min_settled)
+        .filter(|day| *day > last && *day <= last + 14);
+    let end = counts.unwrap_or(last).max(last + 2);
+    let curve = |day: f64| {
+        settling.settles_at - target
+            + (settling.first - settling.settles_at) * settling.ratio.powf(day)
+    };
+    let half = (1.0 - settings.min_settled) * (settling.first - settling.settles_at).abs();
+    let (low, high) = (
+        settling.settles_at - target - half,
+        settling.settles_at - target + half,
+    );
+
+    // Every value drawn, the target among them.
+    let mut values: Vec<f64> = means.clone();
+    values.extend((0..=end).map(|day| curve(day as f64)));
+    values.extend([low, high, 0.0]);
+    let (mut bottom, mut top) = values
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), value| {
+            (low.min(*value), high.max(*value))
+        });
+    let pad = ((top - bottom) * 0.08).max(0.1);
+    (bottom, top) = (bottom - pad, top + pad);
+    let step = [0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 5.0]
+        .into_iter()
+        .find(|step| (top - bottom) / step <= 5.0)
+        .unwrap_or(10.0);
+    (bottom, top) = ((bottom / step).floor() * step, (top / step).ceil() * step);
+
+    let width = SETTLING_WIDTH - SETTLING_LEFT - SETTLING_RIGHT;
+    let x = |day: f64| SETTLING_LEFT + day / end as f64 * width;
+    let y = |kelvin: f64| SETTLING_TOP + (top - kelvin) / (top - bottom) * SETTLING_HEIGHT;
+    let height = SETTLING_TOP + SETTLING_HEIGHT + SETTLING_BOTTOM;
+    let date = |day: usize| first + chrono::Days::new(day as u64);
+    let right = SETTLING_WIDTH - SETTLING_RIGHT;
+
+    let mut svg = format!(
+        "<svg class=\"settling-chart\" viewBox=\"0 0 {SETTLING_WIDTH:.0} {height:.0}\" \
+         role=\"img\" aria-label=\"{}\"><g class=\"grid\">",
+        escape(&format!(
+            "{name} against its target, day by day: {} on {}, {} on {}, heading for {}; the run \
+             counts within {} of that",
+            format_kelvin(means[0]),
+            day_month(first),
+            format_kelvin(means[last]),
+            day_month(date(last)),
+            format_kelvin(settling.settles_at - target),
+            format_spread(half)
+        ))
+    );
+    let ticks = ((top - bottom) / step).round() as i64;
+    for tick in 0..=ticks {
+        let kelvin = bottom + tick as f64 * step;
+        let _ = write!(
+            svg,
+            "<line x1=\"{SETTLING_LEFT:.1}\" x2=\"{right:.1}\" y1=\"{0:.1}\" y2=\"{0:.1}\"/>\
+             <text class=\"tick\" x=\"{1:.1}\" y=\"{2:.1}\" text-anchor=\"end\">{3}</text>",
+            y(kelvin),
+            SETTLING_LEFT - 6.0,
+            y(kelvin) + 4.0,
+            if kelvin.abs() < 1e-9 {
+                "target".to_string()
+            } else {
+                escape(&format_kelvin_tick(kelvin))
+            }
+        );
+    }
+    svg.push_str("</g>");
+
+    // The corridor, and the target.
+    let _ = write!(
+        svg,
+        "<rect class=\"corridor-band\" x=\"{SETTLING_LEFT:.1}\" y=\"{:.1}\" width=\"{width:.1}\" \
+         height=\"{:.1}\"/>",
+        y(high),
+        (y(low) - y(high)).max(0.0)
+    );
+    for kelvin in [high, low] {
+        let _ = write!(
+            svg,
+            "<line class=\"corridor\" x1=\"{SETTLING_LEFT:.1}\" x2=\"{right:.1}\" \
+             y1=\"{0:.1}\" y2=\"{0:.1}\"/>",
+            y(kelvin)
+        );
+    }
+    let _ = write!(
+        svg,
+        "<line class=\"target\" x1=\"{SETTLING_LEFT:.1}\" x2=\"{right:.1}\" y1=\"{0:.1}\" \
+         y2=\"{0:.1}\"/>",
+        y(0.0)
+    );
+    // The corridor's label at its start, on the side the room does not come from: clear
+    // of the room's first days, and of the day the run would count at the far end.
+    let from_above = settling.first > settling.settles_at;
+    let _ = write!(
+        svg,
+        "<text class=\"label\" x=\"{:.1}\" y=\"{:.1}\">{} of the way</text>",
+        SETTLING_LEFT + 6.0,
+        if from_above {
+            y(low) + 13.0
+        } else {
+            y(high) - 5.0
+        },
+        escape(&settled_percent(settings.min_settled))
+    );
+
+    // The curve the days follow, on past the last.
+    let samples = end * 4;
+    let fit: Vec<String> = (0..=samples)
+        .map(|sample| {
+            let day = sample as f64 / 4.0;
+            format!("{:.1},{:.1}", x(day), y(curve(day)))
+        })
+        .collect();
+    let _ = write!(svg, "<path class=\"fit\" d=\"M{}\"/>", fit.join(" L"));
+    if let Some(day) = counts {
+        let _ = write!(
+            svg,
+            "<line class=\"counts-line\" x1=\"{0:.1}\" x2=\"{0:.1}\" y1=\"{1:.1}\" \
+             y2=\"{2:.1}\"/><text class=\"label\" x=\"{3:.1}\" y=\"{4:.1}\" \
+             text-anchor=\"end\">counts {5}</text>",
+            x(day as f64),
+            SETTLING_TOP,
+            SETTLING_TOP + SETTLING_HEIGHT,
+            x(day as f64) - 4.0,
+            SETTLING_TOP + 12.0,
+            escape(&day_month(date(day)))
+        );
+    }
+
+    // The days on record, each with its readout.
+    let points: Vec<String> = means
+        .iter()
+        .enumerate()
+        .map(|(day, kelvin)| format!("{:.1},{:.1}", x(day as f64), y(*kelvin)))
+        .collect();
+    let _ = write!(
+        svg,
+        "<polyline class=\"means\" points=\"{}\"/>",
+        points.join(" ")
+    );
+    let slot = width / end as f64;
+    // Their mean over the days read, across them: the figure the room is read at, which has
+    // to reach the corridor for the run to count.
+    if let Some(reading) = settled.rooms[room] {
+        let (start, stop) = if from == last {
+            (x(last as f64) - slot / 4.0, x(last as f64) + slot / 4.0)
+        } else {
+            (x(from as f64), x(last as f64))
+        };
+        let _ = write!(
+            svg,
+            "<line class=\"reading\" x1=\"{start:.1}\" x2=\"{stop:.1}\" y1=\"{0:.1}\" \
+             y2=\"{0:.1}\"/>",
+            y(reading.deviation)
+        );
+    }
+    for (day, kelvin) in means.iter().enumerate() {
+        let _ = write!(
+            svg,
+            "<g class=\"slot\"><rect class=\"hit\" x=\"{:.1}\" y=\"{SETTLING_TOP:.1}\" \
+             width=\"{slot:.1}\" height=\"{SETTLING_HEIGHT:.1}\"/><circle class=\"{}\" \
+             cx=\"{:.1}\" cy=\"{:.1}\" r=\"4\"/><text class=\"readout\" \
+             x=\"{SETTLING_LEFT:.1}\" y=\"14\">{}</text></g>",
+            (x(day as f64) - slot / 2.0).max(SETTLING_LEFT - slot / 2.0),
+            if day >= from { "day read" } else { "day" },
+            x(day as f64),
+            y(*kelvin),
+            escape(&format!(
+                "{}: {}, {} against its target",
+                day_month(date(day)),
+                table_celsius(kelvin + target),
+                format_kelvin(*kelvin)
+            ))
+        );
+    }
+    // The days along the bottom, every other one where they would crowd.
+    let every = if end > 8 { 2 } else { 1 };
+    for day in (0..=end).step_by(every) {
+        let _ = write!(
+            svg,
+            "<text class=\"tick\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{}</text>",
+            x(day as f64),
+            SETTLING_TOP + SETTLING_HEIGHT + 18.0,
+            escape(&day_month(date(day)))
+        );
+    }
+    svg.push_str("</svg>");
+    svg
 }
 
 /// The key above a run's chart.
@@ -2551,6 +2816,32 @@ const BALANCING_CSS: &str = "
 .verdict h3 { margin: 0 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--ink-secondary); }
 .verdict h3 .figure { margin-left: 0.35rem; color: var(--ink); font-variant-numeric: tabular-nums; }
 .verdict.waiting { margin-bottom: 0.5rem; }
+.verdict.settling { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; margin-bottom: 0.5rem; }
+.settling-text { flex: 1 1 22rem; min-width: 0; }
+.settling-figure { flex: 1 1 18rem; max-width: 30rem; margin: 0; }
+.settling-figure .key { margin: 0.2rem 0 0; font-size: 0.75rem; gap: 0.25rem 1rem; }
+.settling-chart { width: 100%; height: auto; display: block; }
+.settling-chart .grid line { stroke: var(--grid); stroke-width: 1; }
+.settling-chart .tick { fill: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.settling-chart .corridor-band { fill: var(--good); opacity: 0.12; }
+.settling-chart .corridor { stroke: var(--good); stroke-width: 1.5; }
+.settling-chart .target { stroke: var(--axis); stroke-width: 1.5; }
+.settling-chart .label { fill: var(--ink-secondary); font-size: 11px; paint-order: stroke; stroke: var(--plane); stroke-width: 3px; stroke-linejoin: round; }
+.settling-chart .fit { fill: none; stroke: var(--ink-muted); stroke-width: 2; stroke-dasharray: 5 4; }
+.settling-chart .counts-line { stroke: var(--ink-muted); stroke-width: 1; stroke-dasharray: 2 3; }
+.settling-chart .reading { stroke: var(--ink-secondary); stroke-width: 4; stroke-linecap: round; opacity: 0.6; }
+.settling-chart .means { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.settling-chart .day { fill: var(--plane); stroke: var(--ink); stroke-width: 2; }
+.settling-chart .day.read { fill: var(--ink); stroke: var(--plane); }
+.settling-chart .hit { fill: transparent; }
+.settling-chart .slot:hover .hit { fill: var(--grid); opacity: 0.45; }
+.settling-chart .slot:hover .day { stroke-width: 3; }
+.settling-chart .readout { display: none; fill: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.settling-chart .slot:hover .readout { display: block; }
+.swatch.means { width: 9px; height: 9px; border-radius: 50%; background: var(--ink); }
+.swatch.reading { width: 16px; height: 4px; border-radius: 2px; background: var(--ink-secondary); opacity: 0.6; }
+.swatch.fit { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed var(--ink-muted); }
+.swatch.corridor { width: 14px; height: 8px; border-radius: 0; background: color-mix(in srgb, var(--good) 12%, transparent); border-top: 1.5px solid var(--good); border-bottom: 1.5px solid var(--good); }
 .next { margin-top: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
 .next h4 { margin: 0 0 0.3rem; font-size: 0.75rem; font-weight: 600; color: var(--ink-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
 .next ul { margin: 0 0 0.5rem; padding-left: 1.1rem; color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
@@ -2676,6 +2967,89 @@ mod tests {
         assert_eq!(capitalised("one"), "One");
         assert_eq!(format_from_reference(-2.46), "-2.5 K");
         assert_eq!(format_from_reference(0.7), "0.7 K");
+    }
+
+    #[test]
+    fn the_settling_chart_draws_the_days_the_curve_and_the_corridor() {
+        use chrono::Datelike;
+        use ha_rooms::daily::DayMean;
+
+        use crate::analysis::analyse;
+        use crate::curve::DEFAULT_RAUMSOLL;
+        use crate::valves::Valve;
+
+        let date = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+        let days = |means: &[f64]| -> Vec<DayMean> {
+            date("2025-01-06")
+                .iter_days()
+                .zip(means)
+                .map(|(date, mean)| DayMean {
+                    day: date.num_days_from_ce(),
+                    mean: *mean,
+                    covered_seconds: 86_400.0,
+                    day_seconds: 86_400.0,
+                })
+                .collect()
+        };
+        // The living room warming from 21 °C towards 25 °C, a quarter of the way left a day.
+        let climb: Vec<f64> = (0..5).map(|day| 25.0 - 4.0 * 0.75_f64.powi(day)).collect();
+        let run = Run {
+            number: 1,
+            first_day: date("2025-01-06"),
+            last_day: None,
+            heizkurve: Heizkurve {
+                neigung: 1.4,
+                niveau: 0.0,
+                raumsoll: DEFAULT_RAUMSOLL,
+            },
+            raumsoll_given: false,
+            targets: vec![21.0, 18.0],
+            undersupplied: Vec::new(),
+            settings: vec![None; 2],
+            changed: Vec::new(),
+            comment: String::new(),
+        };
+        let settings = Settings {
+            tolerance: 0.5,
+            settled_within: 0.4,
+            settled_days: 3,
+            min_settled: 0.8,
+            min_coverage: 0.9,
+            until: None,
+        };
+        let results = analyse(
+            &[run],
+            &[Heating::Radiator; 2],
+            Valve::RaN15,
+            &days(&[0.0; 5]),
+            &[days(&climb), days(&[19.0; 5])],
+            settings,
+        );
+        let settled = results[0].settled.as_ref().unwrap();
+        let svg = settling_chart(&results[0], settled, 0, "Living room", settings);
+        assert!(svg.starts_with("<svg class=\"settling-chart\""), "{svg}");
+        assert!(svg.contains("role=\"img\"") && svg.contains("aria-label=\"Living room"));
+        // The two lines of the corridor, every day on record, and the curve they follow.
+        assert_eq!(svg.matches("class=\"corridor\"").count(), 2, "{svg}");
+        assert_eq!(svg.matches("<g class=\"slot\">").count(), 5, "{svg}");
+        assert_eq!(
+            svg.matches("class=\"day read\"").count(),
+            3,
+            "the days read"
+        );
+        assert!(svg.contains("class=\"fit\""));
+        // Its mean over the days read, across them: what has to reach the corridor.
+        assert_eq!(svg.matches("<line class=\"reading\"").count(), 1, "{svg}");
+        assert!(
+            svg.contains("6 Jan: 21.0 °C, 0.0 K against its target"),
+            "{svg}"
+        );
+        // By the curve, the run would count on the eighth day.
+        assert!(svg.contains(">counts 13 Jan</text>"), "{svg}");
+        assert!(
+            svg.contains(">13 Jan</text>"),
+            "the days to come on the axis: {svg}"
+        );
     }
 
     #[test]

@@ -243,6 +243,10 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "By how it was slowing, <strong>Bedroom</strong> got within about 0.6 K of where it \
          settles, still getting cooler: 53% of the way from 26 Feb.",
         "But it was still getting cooler by itself, about 0.6 K to go",
+        "once Bedroom's mean over the days read is inside the corridor, about 1 Mar by how it \
+         was slowing",
+        "<svg class=\"settling-chart\"",
+        ">counts 1 Mar</text>",
         "A mild run",
         "Before every run",
         "Five days at least, better a week",
@@ -267,6 +271,11 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "a run with data missing is refused instead"
     );
     assert_eq!(html.matches("<svg class=\"curve-chart\"").count(), 1);
+    assert_eq!(
+        html.matches("<svg class=\"settling-chart\"").count(),
+        1,
+        "only the run still settling has its chart"
+    );
     assert_eq!(out_of_line(&stdout), [""; 0]);
     assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
     let example = std::fs::read_to_string(manifest("runs.example.toml")).unwrap();
