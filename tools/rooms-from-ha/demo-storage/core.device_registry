@@ -1,0 +1,301 @@
+{
+  "version": 3,
+  "minor_version": 4,
+  "key": "core.device_registry",
+  "data": {
+    "devices": [
+      {
+        "area_id": "living_room",
+        "config_entry_id": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "04985e64cab218991c75a3d3bd8fffcf",
+        "identifiers": [
+          [
+            "zha",
+            "3b199e29fd15e868"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "Danfoss",
+        "model": "Ally eTRV",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Living room thermostat",
+        "primary_config_entry": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": "kitchen",
+        "config_entry_id": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "7000ba3fca4f4d802cb02eaea0c7b597",
+        "identifiers": [
+          [
+            "zha",
+            "742416d6402c78e9"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "Aqara",
+        "model": "WSDCGQ11LM",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Kitchen climate",
+        "primary_config_entry": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": "office",
+        "config_entry_id": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "81788795b794cbc8c24e27bb93c8d8e5",
+        "identifiers": [
+          [
+            "zha",
+            "3278250c2b2c60d2"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "Aqara",
+        "model": "WSDCGQ11LM",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Office climate",
+        "primary_config_entry": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": "office",
+        "config_entry_id": "df4180f07b51895422d88fc6fb97c2e2",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "467aa489c8f7b3bf2cc6b34b03c42ceb",
+        "identifiers": [
+          [
+            "shelly",
+            "a8ca2dd3d07a66bc"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "Shelly",
+        "model": "Plug S Gen3",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Desk plug",
+        "primary_config_entry": "df4180f07b51895422d88fc6fb97c2e2",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": "garage",
+        "config_entry_id": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "dd574124d14ec1074129ffad963bb80d",
+        "identifiers": [
+          [
+            "zha",
+            "1280657b1cad3f91"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "IKEA",
+        "model": "TRADFRI bulb",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Garage light",
+        "primary_config_entry": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": "bedroom",
+        "config_entry_id": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "1f1a8c0c4ca4ed45cd6c0f516fcd0358",
+        "identifiers": [
+          [
+            "zha",
+            "8ad7336f354d0731"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "Aqara",
+        "model": "WSDCGQ11LM",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Bedroom climate",
+        "primary_config_entry": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": "bedroom",
+        "config_entry_id": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "d4189c84828834cca32f85cea04ae589",
+        "identifiers": [
+          [
+            "zha",
+            "16d544b80c5b8938"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "IKEA",
+        "model": "VINDSTYRKA",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Bedroom air quality",
+        "primary_config_entry": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": "bathroom",
+        "config_entry_id": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "83a3a56ecc3ab60f30248f2322fe1928",
+        "identifiers": [
+          [
+            "zha",
+            "bc05c3d8a552f383"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "Aqara",
+        "model": "WSDCGQ11LM",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Bathroom climate",
+        "primary_config_entry": "0a8df13ee34fc4f6d3fbb2e4bc4818d9",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": "garden",
+        "config_entry_id": "2caba74a4da249ffa5821b5295a198e3",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "192500c6dc2e41b5800e240a4e0e2785",
+        "identifiers": [
+          [
+            "ecowitt",
+            "6f4c70cea800a5f4"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "Ecowitt",
+        "model": "WS90",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Weather station",
+        "primary_config_entry": "2caba74a4da249ffa5821b5295a198e3",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      },
+      {
+        "area_id": null,
+        "config_entry_id": "34dcf148b688da8dcbd6faa6190c4af8",
+        "config_subentry_id": null,
+        "configuration_url": null,
+        "connections": [],
+        "created_at": "2025-10-04T09:12:00.000000+00:00",
+        "disabled_by": null,
+        "entry_type": null,
+        "hw_version": null,
+        "id": "64d712f75257899a49a5a203bcffecac",
+        "identifiers": [
+          [
+            "fronius",
+            "1d049c3fb5447fd0"
+          ]
+        ],
+        "labels": [],
+        "manufacturer": "Fronius",
+        "model": "Symo GEN24",
+        "model_id": null,
+        "modified_at": "2025-10-04T09:12:00.000000+00:00",
+        "name_by_user": null,
+        "name": "Inverter",
+        "primary_config_entry": "34dcf148b688da8dcbd6faa6190c4af8",
+        "serial_number": null,
+        "sw_version": null,
+        "via_device_id": null
+      }
+    ],
+    "child_devices": [],
+    "deleted_devices": []
+  }
+}

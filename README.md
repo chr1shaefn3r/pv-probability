@@ -13,6 +13,10 @@ answer one question about your home's energy as a self-contained HTML report:
 | **[`hydronic-balancing`](tools/hydronic-balancing/README.md)** | With every valve and floor loop open, how far apart did the rooms settle - which presetting each valve and loop needs next, and where should the Heizkurve go? |
 | **[`lastprofil`](tools/lastprofil/README.md)** | When does my house use its electricity, as the hourly Lastprofil a solar calculator takes - and how far is that from the standard profile H0? |
 
+The two heating tools read the house - its floors, rooms, thermometers and floor areas -
+from a rooms file. **[`rooms-from-ha`](tools/rooms-from-ha/README.md)** writes it from what
+Home Assistant already knows: its floors, the areas on them and the thermometers in each.
+
 ![Monthly probability heatmaps from pv-probability](tools/pv-probability/docs/example-light.png)
 
 Every report is one HTML file: no JavaScript, no web fonts, no network access. It follows
@@ -25,7 +29,8 @@ missing.
 
 `lastprofil` writes the profile itself as well, as the CSV file the calculator takes.
 
-Nothing is ever sent anywhere: the tools are local CLIs that read SQLite and write files.
+Nothing is ever sent anywhere: the tools are local CLIs that read SQLite and write files -
+and `rooms-from-ha` reads a copy of Home Assistant's registries and writes TOML.
 
 ## Quick start
 
@@ -33,8 +38,13 @@ Nothing is ever sent anywhere: the tools are local CLIs that read SQLite and wri
 # 1. Build every tool
 cargo build --release
 
-# 2. Take a copy of the recorder database (see "Getting the database" below)
+# 2. Take a copy of the recorder database (see "Getting the database" below), and of
+#    Home Assistant's registries for the heating tools' rooms file
 scp homeassistant.local:/config/home-assistant_v2.db ha.db
+mkdir ha-storage
+scp 'homeassistant.local:/config/.storage/core.*_registry' ha-storage/
+scp homeassistant.local:/config/.storage/core.restore_state ha-storage/
+./target/release/rooms-from-ha --storage ha-storage --db ha.db    # writes rooms.toml
 
 # 3. Ask a question
 ./target/release/pv-probability --db ha.db --entity sensor.solar_power --tz Europe/Berlin
@@ -67,6 +77,8 @@ cargo run --release -p heating-energy -- --db demo.db \
   --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml
 cargo run --release -p lastprofil -- --db demo.db --consumption-entity sensor.house_power \
   --tz Europe/Berlin
+cargo run --release -p rooms-from-ha -- --storage tools/rooms-from-ha/demo-storage \
+  --db demo.db --total-area 120   # the same rooms, from the demo house's registries
 cargo run --release -p ha-testdb --example demo_database -- demo.db 790 dense
 cargo run --release -p hydronic-balancing -- --db demo.db \
   --outside-entity sensor.outdoor_temperature --rooms tools/heating-energy/rooms.example.toml \
@@ -241,11 +253,13 @@ tools/
   heating-energy/                   the degree day tool
   hydronic-balancing/               the balancing tool
   lastprofil/                       the Lastprofil tool
+  rooms-from-ha/                    the rooms file, from Home Assistant's floors and areas
 ```
 
 Dependencies only point one way: each tool depends on `ha-report` and `ha-recorder`,
-the heating tools on `ha-rooms` as well, `ha-report` and `ha-rooms` on `ha-recorder`,
-and `ha-testdb` on nothing in the workspace. No tool depends on another: what two of
+the heating tools on `ha-rooms` as well, `rooms-from-ha` - which writes no report - on
+`ha-recorder` and `ha-rooms` alone, `ha-report` and `ha-rooms` on `ha-recorder`, and
+`ha-testdb` on nothing in the workspace. No tool depends on another: what two of
 them share moves into a crate under `crates/`, as the rooms file did. A tool's own
 code therefore never makes another tool recompile; on four cores, touching one file in a
 tool rebuilds just that tool, in about 13 s for a release build (down from 25 s when both

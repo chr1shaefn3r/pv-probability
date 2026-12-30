@@ -94,6 +94,9 @@ rooms = [
 ]
 ```
 
+[`rooms-from-ha`](../rooms-from-ha/README.md#underfloor-heating) writes it for every area
+labelled *Underfloor heating* in Home Assistant.
+
 A room with both - a bathroom floor and a towel radiator - takes the one that does most of
 the heating. Floors fed from the same curve as the radiators - through return temperature
 limiters, say - change three things:

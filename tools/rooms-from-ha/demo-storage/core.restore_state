@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "minor_version": 1,
+  "key": "core.restore_state",
+  "data": [
+    {
+      "state": {
+        "entity_id": "input_number.living_room_floor_area",
+        "state": "32.0",
+        "attributes": {
+          "initial": null,
+          "editable": true,
+          "min": 0.0,
+          "max": 500.0,
+          "step": 0.5,
+          "mode": "box",
+          "unit_of_measurement": "m²",
+          "device_class": "area",
+          "friendly_name": "Living room floor area"
+        },
+        "last_changed": "2025-10-04T09:12:00.000000+00:00",
+        "last_reported": "2025-10-04T09:12:00.000000+00:00",
+        "last_updated": "2025-10-04T09:12:00.000000+00:00",
+        "context": {
+          "id": "4FB253D13F686FDA5AFDB8F2F8",
+          "parent_id": null,
+          "user_id": null
+        }
+      },
+      "extra_data": {
+        "native_max_value": 500.0,
+        "native_min_value": 0.0,
+        "native_step": 0.5,
+        "native_unit_of_measurement": "m²",
+        "native_value": 32.0
+      },
+      "last_seen": "2026-11-28T17:40:00.000000+00:00",
+      "entity_registry_id": "cb29de0a51a9e3adca26ece395e8aa97"
+    },
+    {
+      "state": {
+        "entity_id": "input_number.kitchen_floor_area",
+        "state": "14.0",
+        "attributes": {
+          "initial": null,
+          "editable": true,
+          "min": 0.0,
+          "max": 500.0,
+          "step": 0.5,
+          "mode": "box",
+          "unit_of_measurement": "m²",
+          "device_class": "area",
+          "friendly_name": "Kitchen floor area"
+        },
+        "last_changed": "2025-10-04T09:12:00.000000+00:00",
+        "last_reported": "2025-10-04T09:12:00.000000+00:00",
+        "last_updated": "2025-10-04T09:12:00.000000+00:00",
+        "context": {
+          "id": "8326E423C0C6A8B23A7D4FD424",
+          "parent_id": null,
+          "user_id": null
+        }
+      },
+      "extra_data": {
+        "native_max_value": 500.0,
+        "native_min_value": 0.0,
+        "native_step": 0.5,
+        "native_unit_of_measurement": "m²",
+        "native_value": 14.0
+      },
+      "last_seen": "2026-11-28T17:40:00.000000+00:00",
+      "entity_registry_id": "556e9e6fb0e4c62087daaef31dc133fe"
+    },
+    {
+      "state": {
+        "entity_id": "input_number.office_floor_area",
+        "state": "12.0",
+        "attributes": {
+          "initial": null,
+          "editable": true,
+          "min": 0.0,
+          "max": 500.0,
+          "step": 0.5,
+          "mode": "box",
+          "unit_of_measurement": "m²",
+          "device_class": "area",
+          "friendly_name": "Office floor area"
+        },
+        "last_changed": "2025-10-04T09:12:00.000000+00:00",
+        "last_reported": "2025-10-04T09:12:00.000000+00:00",
+        "last_updated": "2025-10-04T09:12:00.000000+00:00",
+        "context": {
+          "id": "D9B805EB07DDA51D576BC4B0BE",
+          "parent_id": null,
+          "user_id": null
+        }
+      },
+      "extra_data": {
+        "native_max_value": 500.0,
+        "native_min_value": 0.0,
+        "native_step": 0.5,
+        "native_unit_of_measurement": "m²",
+        "native_value": 12.0
+      },
+      "last_seen": "2026-11-28T17:40:00.000000+00:00",
+      "entity_registry_id": "ba248eb4840f5690262035148e394bdc"
+    },
+    {
+      "state": {
+        "entity_id": "input_number.bedroom_floor_area",
+        "state": "18.0",
+        "attributes": {
+          "initial": null,
+          "editable": true,
+          "min": 0.0,
+          "max": 500.0,
+          "step": 0.5,
+          "mode": "box",
+          "unit_of_measurement": "m²",
+          "device_class": "area",
+          "friendly_name": "Bedroom floor area"
+        },
+        "last_changed": "2025-10-04T09:12:00.000000+00:00",
+        "last_reported": "2025-10-04T09:12:00.000000+00:00",
+        "last_updated": "2025-10-04T09:12:00.000000+00:00",
+        "context": {
+          "id": "71890BB1870B53E91B2753BF8A",
+          "parent_id": null,
+          "user_id": null
+        }
+      },
+      "extra_data": {
+        "native_max_value": 500.0,
+        "native_min_value": 0.0,
+        "native_step": 0.5,
+        "native_unit_of_measurement": "m²",
+        "native_value": 18.0
+      },
+      "last_seen": "2026-11-28T17:40:00.000000+00:00",
+      "entity_registry_id": "9b4850e9924cd058a82401f54ea960f5"
+    },
+    {
+      "state": {
+        "entity_id": "input_number.bathroom_floor_area",
+        "state": "8.0",
+        "attributes": {
+          "initial": null,
+          "editable": true,
+          "min": 0.0,
+          "max": 500.0,
+          "step": 0.5,
+          "mode": "box",
+          "unit_of_measurement": "m²",
+          "device_class": "area",
+          "friendly_name": "Bathroom floor area"
+        },
+        "last_changed": "2025-10-04T09:12:00.000000+00:00",
+        "last_reported": "2025-10-04T09:12:00.000000+00:00",
+        "last_updated": "2025-10-04T09:12:00.000000+00:00",
+        "context": {
+          "id": "E69B3ED6F9EE7A4D137D16F175",
+          "parent_id": null,
+          "user_id": null
+        }
+      },
+      "extra_data": {
+        "native_max_value": 500.0,
+        "native_min_value": 0.0,
+        "native_step": 0.5,
+        "native_unit_of_measurement": "m²",
+        "native_value": 8.0
+      },
+      "last_seen": "2026-11-28T17:40:00.000000+00:00",
+      "entity_registry_id": "f6b9d07f5f3435387f9844f6a3c0422d"
+    },
+    {
+      "state": {
+        "entity_id": "climate.living_room_thermostat",
+        "state": "heat",
+        "attributes": {
+          "hvac_modes": [
+            "off",
+            "heat"
+          ],
+          "min_temp": 5.0,
+          "max_temp": 30.0,
+          "current_temperature": 20.8,
+          "temperature": 21.0,
+          "friendly_name": "Living room thermostat"
+        },
+        "last_changed": "2026-11-28T17:40:00.000000+00:00",
+        "last_reported": "2026-11-28T17:40:00.000000+00:00",
+        "last_updated": "2026-11-28T17:40:00.000000+00:00",
+        "context": {
+          "id": "16CD75DD03924C8B395758B45A",
+          "parent_id": null,
+          "user_id": null
+        }
+      },
+      "extra_data": null,
+      "last_seen": "2026-11-28T17:40:00.000000+00:00",
+      "entity_registry_id": "76e156318cefa03df0cadf8ce915ce5a"
+    }
+  ]
+}

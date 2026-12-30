@@ -34,9 +34,12 @@ exceptions.
 |---|---|---|
 | **report** | the HTML file a tool writes | - |
 | **recorder database** | the copy of `home-assistant_v2.db` a tool reads | - |
+| **registries** | Home Assistant's files in `/config/.storage` that list its floors, areas, devices, sensors and labels: `--storage` | - |
 | **History** | the block that says what the recorder covered | - |
 | **sensor** | what measures; **entity** only for its id, as in options and errors | - |
 | **thermometer** | a sensor for temperature | temperature sensor |
+| **area** | a room as Home Assistant keeps it, on a **floor**; in the rooms file, `area` is a room's **floor area** | - |
+| **floor area** | how big a room is, in m²: the rooms file's `area`, kept in Home Assistant by a **Number helper** in the area | - |
 | **outside** | the air around the house: `--outside-entity`, outside temperature | outdoor |
 | **outage** | time in which the recorder has no readings | gap, hole |
 | **max gap** | how long a single raw reading is taken to hold: `--max-gap` | - |
