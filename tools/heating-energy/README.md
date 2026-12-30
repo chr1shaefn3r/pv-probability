@@ -106,8 +106,9 @@ rooms = [
 
 The room is then their mean: on each day, the plain mean of the thermometers that covered
 it, every one counting alike. One that saw too little of a day is left out of that day
-rather than counted on a few hours, so such a day stands on the others; the run says on
-how many days that happened, and the report says which thermometers make up the room.
+rather than counted on a few hours, so such a day stands on the others; the report says
+which thermometers make up the room and on how many days that happened, and with `-v` the
+run says it too.
 
 A room may give its floor area in square metres. Together with the
 [heating energy](#heating-energy-and-efficiency), the rooms' temperatures weighted by it
@@ -167,22 +168,23 @@ nothing to configure:
   (or `..._local_temperature_calibration`, `..._temperaturversatz`). Every thermometer
   with such a setting beside it is corrected - in a room with several, before they are
   averaged; one that has none, or whose device has two that fit, is left as reported.
-* **It is always said.** The run prints by how much each corrected room's readings were
-  raised or lowered and which setting that came from, and the report says the same under
-  Indoor temperatures.
+* **It is always said.** The report names, under Indoor temperatures, every corrected room
+  with how much its readings were raised or lowered and which setting that came from. With
+  `-v` the run prints the same; without it, only what went wrong: a setting with nothing on
+  record, two that both fit, or readings that did not move the way the setting did.
 * **It follows the setting over time.** Every reading has the offset that was set at that
   moment taken out; an hour in which it changed has each value taken out of its part of
   the hour.
 * **Only the recent past is on record.** Home Assistant keeps a setting only in its raw
   states - ten days by default - while the thermometer's hourly statistics go back years.
   Readings from before the first recorded value are taken to have had that value too,
-  which holds for an offset set once, when the thermostat went in. The run says from when
-  the setting is on record.
+  which holds for an offset set once, when the thermostat went in. The report says from
+  when the setting is on record.
 * **Which way it is applied comes from the readings.** When the offset changed while the
   raw readings were still kept, the reading jumped by the same amount at the same moment:
   up or down shows whether the thermostat adds the offset to what it measures or subtracts
-  it, and the run says which it found. Without such a change it is taken to be added, as
-  Zigbee and Matter thermostats do.
+  it, and the run says with `-v` which it found. Without such a change it is taken to be
+  added, as Zigbee and Matter thermostats do.
 
 ## Heating energy and efficiency
 
@@ -403,7 +405,7 @@ readings it found. Its units may be kWh, Wh or MWh.
 | `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover for the day to count |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `heating-energy.html` | Where to write the report |
-| `-v, --verbose` | off | Print row counts, thread count and timings |
+| `-v, --verbose` | off | Print row counts, thread count and timings, and room by room the [thermostat offsets](#thermostats-with-an-offset) taken out and the days only some of its thermometers covered |
 
 Plus the [options every tool shares](../../README.md#shared-options): `--db`,
 `--list-entities`, `--source`, `--stat`, `--tz`, `--from` / `--to`, `--max-gap`, `--scale`

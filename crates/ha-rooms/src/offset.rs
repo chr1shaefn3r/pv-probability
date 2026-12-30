@@ -187,6 +187,12 @@ impl Check {
             _ => Applied::Added,
         }
     }
+
+    /// Whether the readings speak against the way the offset is taken out, so that it is
+    /// worth looking at.
+    pub fn contradicts(&self) -> bool {
+        matches!(self, Check::Unmoved { .. } | Check::Mixed { .. })
+    }
 }
 
 /// Judge from the thermostat's raw readings, `(time, value)` in time order, how it applies
@@ -442,14 +448,18 @@ pub fn local_date(ts: i64, tz: Tz) -> String {
     day_to_date(local_day(ts, tz)).map_or_else(|| "?".to_string(), |date| date.to_string())
 }
 
-/// What became of every room's thermostat offset, as lines for the terminal: what was
-/// taken out and by how much, and what the readings say about which way. `label` names
+/// What became of every room's thermostat offset, as lines for the terminal. `label` names
 /// the room each finding belongs to.
-pub fn finding_lines(findings: &[(String, Finding)], tz: Tz) -> Vec<String> {
+///
+/// An offset taken out as it should be is routine, and a house has a thermostat in every
+/// room, so only `verbose` says what was taken out, by how much and which way. The reports
+/// say it in any case. What went wrong is always said: an offset left in the readings, or
+/// readings that contradict how it was taken out.
+pub fn finding_lines(findings: &[(String, Finding)], tz: Tz, verbose: bool) -> Vec<String> {
     let mut lines = Vec::new();
     for (label, finding) in findings {
         match finding {
-            Finding::Corrected(correction) => {
+            Finding::Corrected(correction) if verbose => {
                 lines.push(format!(
                     "offset: {label}: readings {} to take out its thermostat's offset {} ({})",
                     correction.effect(),
@@ -460,6 +470,11 @@ pub fn finding_lines(findings: &[(String, Finding)], tz: Tz) -> Vec<String> {
                     lines.push(format!("  the offset is {since}"));
                 }
                 lines.push(check_line(label, correction, tz));
+            }
+            Finding::Corrected(correction) => {
+                if correction.check.contradicts() {
+                    lines.push(check_line(label, correction, tz));
+                }
             }
             Finding::Ambiguous(entities) => lines.push(format!(
                 "note: {label}: {} all look like its thermostat's offset, so none is taken out",
@@ -910,6 +925,61 @@ mod tests {
             correction(&[-1.0, -2.0, -1.5, -3.0, -2.5], Check::Untested).values(),
             "-1 °C, then 3 more, then -2.5 °C"
         );
+    }
+
+    #[test]
+    fn only_what_went_wrong_is_said_unless_asked_for_more() {
+        let corrected = |check: Check| {
+            Finding::Corrected(Correction {
+                entity: OFFSET.to_string(),
+                steps: steps(&[(0, -1.0), (HOUR, -2.0)]),
+                check,
+                unit: "°C".to_string(),
+                assumed_before: Some(0),
+            })
+        };
+        let change = (HOUR, -1.0, -2.0);
+        let lines = |finding: Finding, verbose: bool| {
+            finding_lines(&[("Bath".to_string(), finding)], Tz::UTC, verbose)
+        };
+        // An offset taken out as it should be is routine.
+        for check in [
+            Check::Untested,
+            Check::Added { changes: 1 },
+            Check::Subtracted {
+                changes: 1,
+                first: (change, 1.0),
+            },
+        ] {
+            assert_eq!(lines(corrected(check.clone()), false), [""; 0], "{check:?}");
+            let said = lines(corrected(check), true);
+            assert_eq!(said.len(), 3, "{said:?}");
+            assert!(said[0].starts_with("offset: Bath: "), "{said:?}");
+        }
+        // Readings that contradict it are not, and neither is one that was left in.
+        for check in [
+            Check::Unmoved {
+                first: (change, 0.0),
+            },
+            Check::Mixed {
+                added: 1,
+                subtracted: 1,
+            },
+        ] {
+            let said = lines(corrected(check.clone()), false);
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].starts_with("warning: Bath: "), "{said:?}");
+            assert_eq!(lines(corrected(check), true).len(), 3);
+        }
+        for finding in [
+            Finding::Ambiguous(vec![OFFSET.to_string(), SENSOR.to_string()]),
+            Finding::Unrecorded(OFFSET.to_string()),
+        ] {
+            let said = lines(finding.clone(), false);
+            assert_eq!(said.len(), 1, "{said:?}");
+            assert!(said[0].starts_with("note: Bath: "), "{said:?}");
+            assert_eq!(lines(finding, true), said);
+        }
     }
 
     #[test]

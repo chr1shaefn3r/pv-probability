@@ -104,7 +104,10 @@ pub struct Args {
     )]
     pub out: PathBuf,
 
-    /// Print timings and row counts while working.
+    /// Print timings and row counts while working, and what was done to the rooms' readings.
+    ///
+    /// That is every thermostat offset taken out of them, and on how many days only some of a
+    /// room's thermometers covered enough of the day. The report says both in any case.
     #[arg(long, short, action = clap::ArgAction::Count)]
     pub verbose: u8,
 }

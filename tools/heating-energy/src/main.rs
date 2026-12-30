@@ -309,16 +309,19 @@ fn run() -> Result<()> {
             }
         }
     }
-    for line in finding_lines(&findings, tz) {
+    for line in finding_lines(&findings, tz, args.verbose > 0) {
         println!("{line}");
     }
-    for (label, days, thermometers) in &partial {
-        println!(
-            "note: {label}: on {days} day{} only some of its {thermometers} thermometers \
-             covered enough of the day; {} the mean of those that did",
-            if *days == 1 { "" } else { "s" },
-            if *days == 1 { "it is" } else { "they are" }
-        );
+    // Another thermometer stood in, so this is routine too; the report says it in any case.
+    if args.verbose > 0 {
+        for (label, days, thermometers) in &partial {
+            println!(
+                "note: {label}: on {days} day{} only some of its {thermometers} thermometers \
+                 covered enough of the day; {} the mean of those that did",
+                if *days == 1 { "" } else { "s" },
+                if *days == 1 { "it is" } else { "they are" }
+            );
+        }
     }
     // The sections the report could not draw, and what they wait for.
     let waiting = report::waiting(&options);

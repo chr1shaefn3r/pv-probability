@@ -175,9 +175,14 @@ fn run() -> Result<Outcome> {
                     label.clone(),
                     format!(
                         "is the mean of its {} thermometers, {}, every one counting alike on the \
-                         days it covered",
+                         days it covered{}",
                         room.sensors.len(),
-                        joined(&room.sensors)
+                        joined(&room.sensors),
+                        match counted.partial_days {
+                            0 => String::new(),
+                            1 => "; on one day only some of them did".to_string(),
+                            days => format!("; on {days} days only some of them did"),
+                        }
                     ),
                 ),
             );
@@ -260,16 +265,19 @@ fn run() -> Result<Outcome> {
             if numbers.len() == 1 { "is" } else { "are" }
         );
     }
-    for line in finding_lines(&findings, tz) {
+    for line in finding_lines(&findings, tz, args.verbose > 0) {
         println!("{line}");
     }
-    for (label, days, thermometers) in &partial {
-        println!(
-            "note: {label}: on {days} day{} only some of its {thermometers} thermometers \
-             covered enough of the day; {} the mean of those that did",
-            if *days == 1 { "" } else { "s" },
-            if *days == 1 { "it is" } else { "they are" }
-        );
+    // Another thermometer stood in, so this is routine too; the report says it in any case.
+    if args.verbose > 0 {
+        for (label, days, thermometers) in &partial {
+            println!(
+                "note: {label}: on {days} day{} only some of its {thermometers} thermometers \
+                 covered enough of the day; {} the mean of those that did",
+                if *days == 1 { "" } else { "s" },
+                if *days == 1 { "it is" } else { "they are" }
+            );
+        }
     }
     let missing: Vec<String> = results
         .iter()

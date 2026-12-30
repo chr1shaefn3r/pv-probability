@@ -412,7 +412,7 @@ to note anything that did not hold:
 | `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover; less is data missing, and the run is not read |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `hydronic-balancing.html` | Where to write the report |
-| `-v, --verbose` | off | Print row counts, thread count and timings |
+| `-v, --verbose` | off | Print row counts, thread count and timings, and room by room the [thermostat offsets](../heating-energy/README.md#thermostats-with-an-offset) taken out and the days only some of its thermometers covered |
 
 Plus the [options every tool shares](../../README.md#shared-options): `--db`,
 `--list-entities`, `--source`, `--stat`, `--tz`, `--from` / `--to`, `--max-gap`, `--scale`

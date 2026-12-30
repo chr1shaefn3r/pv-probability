@@ -414,8 +414,8 @@ fn thermostat_database(path: &Path, offset: &str, values: &[(i64, &str)], raw_si
     }
 }
 
-/// Run the binary on `db` with the thermostat as the only room.
-fn bathroom(scratch: &Scratch, db: &Path) -> (String, String) {
+/// Run the binary on `db` with the thermostat as the only room, and any `extra` options.
+fn bathroom(scratch: &Scratch, db: &Path, extra: &[&str]) -> (String, String) {
     let rooms = scratch.path("rooms.toml");
     std::fs::write(
         &rooms,
@@ -423,7 +423,7 @@ fn bathroom(scratch: &Scratch, db: &Path) -> (String, String) {
     )
     .unwrap();
     let out = scratch.path("report.html");
-    let output = heating_energy(&[
+    let mut args: Vec<&std::ffi::OsStr> = vec![
         "--db".as_ref(),
         db.as_os_str(),
         "--outside-entity".as_ref(),
@@ -434,7 +434,9 @@ fn bathroom(scratch: &Scratch, db: &Path) -> (String, String) {
         "UTC".as_ref(),
         "-o".as_ref(),
         out.as_os_str(),
-    ]);
+    ];
+    args.extend(extra.iter().map(std::ffi::OsStr::new));
+    let output = heating_energy(&args);
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     assert!(
         output.status.success(),
@@ -445,7 +447,7 @@ fn bathroom(scratch: &Scratch, db: &Path) -> (String, String) {
 }
 
 #[test]
-fn a_thermostats_offset_is_found_and_taken_back_out_and_said_so() {
+fn a_thermostats_offset_is_taken_back_out_and_said_in_the_report_and_with_verbose() {
     let scratch = Scratch::new("offset");
     let db = scratch.path("ha.db");
     thermostat_database(
@@ -455,8 +457,22 @@ fn a_thermostats_offset_is_found_and_taken_back_out_and_said_so() {
         None,
     );
 
-    let (stdout, html) = bathroom(&scratch, &db);
+    // A house full of thermostats would drown the findings, so the console keeps quiet
+    // unless asked.
+    let (stdout, html) = bathroom(&scratch, &db, &[]);
     assert!(stdout.contains("indoors: Upstairs 21 °C"), "{stdout}");
+    assert!(!stdout.contains("offset:"), "{stdout}");
+    assert!(!stdout.contains("the offset"), "{stdout}");
+    assert!(
+        html.contains(
+            "<strong>Upstairs / Bath</strong> is shown as its thermostat measured rather than as \
+             it reported: readings raised by 2 °C"
+        ),
+        "the report says so all the same"
+    );
+
+    let (stdout, verbose_html) = bathroom(&scratch, &db, &["--verbose"]);
+    assert_eq!(verbose_html, html, "the report is the same either way");
     assert!(
         stdout.contains(
             "offset: Upstairs / Bath: readings raised by 2 °C to take out its thermostat's \
@@ -471,12 +487,18 @@ fn a_thermostats_offset_is_found_and_taken_back_out_and_said_so() {
         "{stdout}"
     );
     assert!(stdout.contains("not checked"), "{stdout}");
+}
+
+#[test]
+fn an_offset_that_could_not_be_taken_out_is_said_without_verbose() {
+    let scratch = Scratch::new("offset-unrecorded");
+    let db = scratch.path("ha.db");
+    thermostat_database(&db, THERMOSTAT_OFFSET, &[(48, "unavailable")], None);
+
+    let (stdout, _) = bathroom(&scratch, &db, &[]);
     assert!(
-        html.contains(
-            "<strong>Upstairs / Bath</strong> is shown as its thermostat measured rather than as \
-             it reported: readings raised by 2 °C"
-        ),
-        "the report says so too"
+        stdout.contains("so its readings are used as reported"),
+        "{stdout}"
     );
 }
 
@@ -491,7 +513,7 @@ fn another_devices_offset_is_left_alone() {
         None,
     );
 
-    let (stdout, html) = bathroom(&scratch, &db);
+    let (stdout, html) = bathroom(&scratch, &db, &["-v"]);
     assert!(stdout.contains("indoors: Upstairs 19 °C"), "{stdout}");
     assert!(!stdout.contains("offset:"), "{stdout}");
     assert_eq!(notes(&stdout), [WAITING_WITHOUT_ENERGY], "{stdout}");
@@ -511,7 +533,7 @@ fn a_thermostat_subtracting_its_offset_is_read_from_its_readings() {
         Some(-1.0),
     );
 
-    let (stdout, _) = bathroom(&scratch, &db);
+    let (stdout, _) = bathroom(&scratch, &db, &["-v"]);
     assert!(
         stdout.contains(
             "checked: when the offset went from -1 °C to -2 °C at 2024-01-05 04:00, the reading \
@@ -528,7 +550,7 @@ fn a_thermostat_subtracting_its_offset_is_read_from_its_readings() {
     // One that adds it moves with it, and is said to.
     let db = scratch.path("adds.db");
     thermostat_database(&db, THERMOSTAT_OFFSET, &[(0, "-1"), (100, "-2")], Some(1.0));
-    let (stdout, _) = bathroom(&scratch, &db);
+    let (stdout, _) = bathroom(&scratch, &db, &["-v"]);
     assert!(
         stdout.contains("checked: the reading moved with the offset when it changed (once)"),
         "{stdout}"
@@ -562,8 +584,8 @@ fn living_room_database(path: &Path, thermometers: &[(&str, f64, i64)]) {
     }
 }
 
-/// Run the binary on `db` with one room, written as `entry`.
-fn one_room(scratch: &Scratch, db: &Path, entry: &str) -> std::process::Output {
+/// Run the binary on `db` with one room, written as `entry`, and any `extra` options.
+fn one_room(scratch: &Scratch, db: &Path, entry: &str, extra: &[&str]) -> std::process::Output {
     let rooms = scratch.path("rooms.toml");
     std::fs::write(
         &rooms,
@@ -572,7 +594,8 @@ fn one_room(scratch: &Scratch, db: &Path, entry: &str) -> std::process::Output {
         ),
     )
     .unwrap();
-    heating_energy(&[
+    let out = scratch.path("report.html");
+    let mut args: Vec<&std::ffi::OsStr> = vec![
         "--db".as_ref(),
         db.as_os_str(),
         "--outside-entity".as_ref(),
@@ -582,8 +605,10 @@ fn one_room(scratch: &Scratch, db: &Path, entry: &str) -> std::process::Output {
         "--tz".as_ref(),
         "UTC".as_ref(),
         "-o".as_ref(),
-        scratch.path("report.html").as_os_str(),
-    ])
+        out.as_os_str(),
+    ];
+    args.extend(extra.iter().map(std::ffi::OsStr::new));
+    heating_energy(&args)
 }
 
 #[test]
@@ -602,6 +627,7 @@ fn a_room_with_several_thermometers_is_their_mean() {
         &scratch,
         &db,
         ", sensors = [\"sensor.sofa_temperature\", \"sensor.desk_temperature\"]",
+        &[],
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{stdout}");
@@ -635,11 +661,27 @@ fn days_only_some_thermometers_covered_rest_on_those_and_are_counted() {
         &scratch,
         &db,
         ", sensors = [\"sensor.sofa_temperature\", \"sensor.desk_temperature\"]",
+        &[],
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{stdout}");
     // Four days at 21 °C and six at 20 °C.
     assert!(stdout.contains("indoors: Ground floor 20.4 °C"), "{stdout}");
+    assert_eq!(notes(&stdout), [WAITING_WITHOUT_ENERGY], "{stdout}");
+    let html = std::fs::read_to_string(scratch.path("report.html")).unwrap();
+    assert!(
+        html.contains("on the days it covered; on 6 days only some of them did.</p>"),
+        "the report says so"
+    );
+
+    // Asked for more, the console says it too.
+    let output = one_room(
+        &scratch,
+        &db,
+        ", sensors = [\"sensor.sofa_temperature\", \"sensor.desk_temperature\"]",
+        &["-v"],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains(
             "note: Ground floor / Living room: on 6 days only some of its 2 thermometers \
@@ -653,6 +695,7 @@ fn days_only_some_thermometers_covered_rest_on_those_and_are_counted() {
         &scratch,
         &db,
         ", sensors = [\"sensor.sofa_temperature\", \"sensor.window_temperature\"]",
+        &[],
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());

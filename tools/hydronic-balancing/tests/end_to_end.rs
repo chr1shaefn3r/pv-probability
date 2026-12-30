@@ -108,12 +108,24 @@ fn demo_database(path: &Path) {
 }
 
 fn hydronic_balancing(db: &Path, runs: &Path, out: &Path, extra: &[&str]) -> Output {
+    let rooms = manifest("../heating-energy/rooms.example.toml");
+    hydronic_balancing_of(&rooms, db, runs, out, extra)
+}
+
+/// The same for the house in the rooms file `rooms`.
+fn hydronic_balancing_of(
+    rooms: &Path,
+    db: &Path,
+    runs: &Path,
+    out: &Path,
+    extra: &[&str],
+) -> Output {
     Command::new(env!("CARGO_BIN_EXE_hydronic-balancing"))
         .arg("--db")
         .arg(db)
         .args(["--outside-entity", OUTSIDE_ENTITY, "--tz", "Europe/Berlin"])
         .arg("--rooms")
-        .arg(manifest("../heating-energy/rooms.example.toml"))
+        .arg(rooms)
         .arg("--runs")
         .arg(runs)
         .arg("-o")
@@ -368,6 +380,79 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     );
     assert_eq!(out_of_line(&stdout), [""; 0]);
     assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
+}
+
+#[test]
+fn what_was_done_to_the_rooms_readings_is_in_the_report_and_said_with_verbose() {
+    let scratch = Scratch::new("verbose");
+    let db = scratch.path("ha.db");
+    demo_database(&db);
+    // A second thermometer in the office, silent on 9 and 10 January, and an offset on the
+    // bedroom's.
+    let conn = Connection::open(&db).unwrap();
+    let desk = testdb::insert_statistic_meta(&conn, "sensor.desk_temperature", Some("°C"));
+    let start = ts("2025-01-05 23:00:00");
+    for hour in (0..54 * 24).filter(|hour| !(3 * 24..5 * 24).contains(hour)) {
+        testdb::insert_statistics_row(
+            &conn,
+            Flavour::Modern,
+            "statistics",
+            desk,
+            start + hour * 3_600,
+            Some(20.5),
+        );
+    }
+    let offset = testdb::insert_states_meta(&conn, "number.bedroom_temperature_offset");
+    testdb::insert_state(&conn, Flavour::Modern, "", offset, start, "-1");
+    drop(conn);
+    let example =
+        std::fs::read_to_string(manifest("../heating-energy/rooms.example.toml")).unwrap();
+    let one = "sensor = \"sensor.office_temperature\"";
+    assert!(example.contains(one));
+    let rooms = scratch.path("rooms.toml");
+    std::fs::write(
+        &rooms,
+        example.replace(
+            one,
+            "sensors = [\"sensor.office_temperature\", \"sensor.desk_temperature\"]",
+        ),
+    )
+    .unwrap();
+    let out = scratch.path("report.html");
+    let run = |extra: &[&str]| {
+        let runs = manifest("runs.example.toml");
+        let stdout = succeeded(&hydronic_balancing_of(&rooms, &db, &runs, &out, extra));
+        (stdout, std::fs::read_to_string(&out).unwrap())
+    };
+
+    let (stdout, html) = run(&[]);
+    assert!(!stdout.contains("offset"), "{stdout}");
+    assert!(!stdout.contains("note:"), "{stdout}");
+    assert!(
+        html.contains("on the days it covered; on 2 days only some of them did.</p>"),
+        "the report says which days rest on fewer thermometers"
+    );
+    assert!(
+        html.contains(
+            "<strong>First floor / Bedroom</strong> is read as its thermostat measured rather \
+             than as it reported: readings raised by 1 °C"
+        ),
+        "and what was taken out"
+    );
+
+    let (stdout, verbose_html) = run(&["-v"]);
+    assert_eq!(verbose_html, html, "the report is the same either way");
+    assert!(
+        stdout.contains("offset: First floor / Bedroom: readings raised by 1 °C"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "note: Ground floor / Office: on 2 days only some of its 2 thermometers covered \
+             enough of the day; they are the mean of those that did"
+        ),
+        "{stdout}"
+    );
 }
 
 #[test]
