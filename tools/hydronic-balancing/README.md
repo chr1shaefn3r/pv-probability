@@ -45,7 +45,7 @@ hydronic-balancing --db ha.db --outside-entity sensor.outdoor_temperature \
 ```
 
 ```
-wrote hydronic-balancing.html: 5 runs, 4 settled, 76 kB, 7.74ms
+wrote hydronic-balancing.html: 5 runs, 4 settled, 83 kB, 7.47ms
 run 1 (6 to 12 January 2025): settled over 3 days at -0.5 °C outside - spread 2.2 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +2.2 K (Office needs 2.1 K more supply than Living room would): Niveau 0 to -4
   set for the next run: Bedroom N to 4.5, Living room N to 5.5 and Kitchen 2.0 to 1.5 l/min
 run 2 (15 to 21 January 2025): settled over 5 days at 0.1 °C outside - spread 1.2 K: throttle Bedroom and Living room; Office coldest radiator room against its target at +0.1 K: the curve fits
@@ -53,21 +53,22 @@ run 2 (15 to 21 January 2025): settled over 5 days at 0.1 °C outside - spread 1
 run 3 (24 to 30 January 2025): settled over 5 days at -0.5 °C outside - spread 0.6 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
 run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside - spread 1.4 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
   a mild run: set the valves by a run below 5 °C
-run 5 (from 26 February 2025): not settled yet - Bedroom -1.2 K from 26 Feb to 28 Feb
+run 5 (from 26 February 2025): 53% settled so far over 3 days at 3 °C outside (Bedroom -0.6 K to go) - spread 0.8 K: throttle Bedroom; Office coldest radiator room against its target at -0.1 K: the curve fits
+  so far, set for the next run: Bedroom 2 to 1.5
 heizkurve: Neigung 1.1, Niveau +2 - runs 1, 2, 3 and 4 (8.1 K apart outside) ask for Neigung 1.1, Niveau +2
 
 open /home/you/hydronic-balancing.html
 ```
 
-Run it every day of a run, on a fresh copy of the database: until the rooms have settled
-the report says which are still moving and by how much, and once they have, what the run
-says.
+Run it every day of a run, on a fresh copy of the database: every day it says how settled
+the rooms are - how far the slowest still has to go, and what share of the way it has come -
+and what the run says so far. Once they are settled enough, the run counts.
 
 The report has, from the top:
 
-* **Runs**: every run in one table - its days, its curve, the outside, how many settled
-  days it was read over, the reference room against its target, the spread, and what to do
-  next.
+* **Runs**: every run in one table - its days, its curve, the outside, how many days it
+  was read over and how settled they were, the reference room against its target, the
+  spread, and what to do next.
 * **One panel per run**, in the file's order: its comment as written, the curve, the supply
   it gave and the outside; then two verdicts side by side - **Spread**, for the valves and
   loops, and **Heizkurve**, for the curve - and a chart of every room against its target,
@@ -142,8 +143,8 @@ for that run, and a room is named alone or as `"First floor / Bathroom"`.
 
 ## Valve settings
 
-Write down where every valve and floor loop was set, and every settled run says where to
-set them for the next:
+Write down where every valve and floor loop was set, and every run says where to set them
+for the next:
 
 ```toml
 valve = "RA-N 15"
@@ -178,8 +179,8 @@ at the valve.
   is taken to be a quarter of the supply's excess over the room - a half for a floor loop
   at 1 l/min: more than in most houses, so a valve is taken to act more strongly than it
   likely does, and a first step falls short rather than overshooting.
-* **Every later one is measured.** Once a room has settled at two settings, how far it
-  moved says how strongly its valve acts, and the next suggestion is read from that. Its
+* **Every later one is measured.** Once a room has run at two settings, in runs settled
+  enough, how far it moved says how strongly its valve acts, and the next suggestion is read from that. Its
   balance - how much it loses to the outside for what its heating gives off - is taken
   against the reference room's in every run, which takes up whatever moved every room
   alike: the weather, the sun, the curve. A room that moved as no valve moves a room - too
@@ -264,13 +265,25 @@ but not to what, and assumes the reference room's valve stays fully open.
   covered `--min-day-coverage` of every day of a run (90% by default), and a run that has
   ended has to end before the database does. Otherwise the run has [data
   missing](#data-missing) and is not read.
-* **A run is read once it has settled.** The house takes a day or two to find its level
-  after the valves open, and old solid walls - or a heated floor's screed - hold days of
-  heat, so a room can creep on a little each day long after. A run is read over its last
-  days on which every room's daily mean stayed within `--settled-within` (0.4 K), three of
-  them at least (`--settled-days`): three show a creep of a few tenths a day that two can
-  hide. Until then the run is "not settled yet", and the report names the rooms still
-  moving and how far they moved over those days.
+* **A run is read over its last days, and says how settled it is.** The house takes a day or
+  two to find its level after the valves open, and old solid walls - or a heated floor's
+  screed - hold days of heat, so a room can creep on a little each day long after. A run is
+  read over its last days on which every room's daily mean stayed within
+  `--settled-within` (0.4 K), three of them at least (`--settled-days`), or else over its
+  last three days.
+* **A room still moving is read by how it was slowing.** A room settles by closing about
+  the same share of the way left every day, so the curve of that kind closest to its daily
+  means since the run's first day says where it was heading: how far it still had to go,
+  and what share of the way it had come. A room whose means stayed within the 0.4 K, or that
+  moved less than that all told, has settled. The run is as settled as its slowest room -
+  "85% settled: Bedroom got within about 0.2 K of where it settles" - and the report says
+  how far apart that room's means still lay over the days read.
+* **The verdicts come either way; a run counts once it is settled enough.** Every run read
+  says what to throttle, where to set every valve and loop and what the curve should do,
+  from where the rooms were - a run still settling as what it says so far. It counts
+  towards the Heizkurve and towards how the valves act once its slowest room has come
+  `--min-settled` (80%) of the way: short of that, the last of the way could still change
+  the figures by more than a valve or the curve should move for.
 * **The reference room is the coldest radiator room against its target**, of those not
   listed as undersupplied. The spread is how far apart the rooms settled. A room more than
   `--tolerance` (0.5 K) above the reference is throttled, the furthest first, a floor more
@@ -320,7 +333,7 @@ error: run 3 has data missing and is not read; the report says what is missing
 ```
 
 Missing days at the start or the end of a run are dropped by moving its `first_day` or
-`last_day` past them - three days that agree are still enough - and a database that ends
+`last_day` past them - three days are still enough to read it - and a database that ends
 too soon is replaced by a fresh copy. A day missing in the middle means repeating the run. A
 run still going is read up to the last day on record, which is not data missing; nor is a
 run read only up to `--to`.
@@ -342,9 +355,9 @@ about 51 °C, and at -10 °C about 63 °C. The Niveau moves the whole curve up o
 the Neigung turns it about the Raumsoll, so it decides how much more the cold days get
 than the mild ones.
 
-Every settled run is a point: at its outside temperature, the supply that would have put
-the reference room on its target - the reference room of the first run, whose valve stays
-open throughout. Runs that lie at least 5 K apart outside give a curve through those points
+Every run settled enough is a point: at its outside temperature, the supply that would have
+put the reference room on its target - the reference room of the first such run, whose valve
+stays open throughout. Runs that lie at least 5 K apart outside give a curve through those points
 by least squares - a Neigung to a tenth and a Niveau to a kelvin, as the boiler takes them.
 Fewer give the level only: the Neigung set now, with the Niveau that meets the latest run's
 need. Where another room settled more than the tolerance below the reference in a run, the
@@ -378,12 +391,12 @@ to note anything that did not hold:
 7. **Thermometers in the room, not on the radiator.** A radiator thermostat reads the air
    beside the radiator, warmest just when its valve is open. A room whose thermometer has
    an offset setting, as a radiator thermostat does, is named under the list.
-8. **Five days at least, better a week**: a day or two for the house to settle, and three
-   that agree.
+8. **Five days at least, better a week**: a day or two for the house to find its level, and
+   three to read it over. The run counts once its rooms have come 80% of the way.
 9. **Every change between runs written down**: where every valve and loop was set, and
    anything else in the comment.
 
-![A run still going, in the dark theme: the bedroom still falling towards its new target](docs/settling-dark.png)
+![A run still going, in the dark theme: 53% settled so far, the bedroom about 0.6 K from where it settles, and what the run says so far](docs/settling-dark.png)
 
 ## Options
 
@@ -393,8 +406,9 @@ to note anything that did not hold:
 | `--rooms <FILE>` | required | The [rooms file](../heating-energy/README.md#the-rooms-file): floors, rooms, their thermometers, and which are heated from the floor |
 | `--runs <FILE>` | required | The [runs file](#the-runs-file): every run's days, curve, targets, valve settings and comment |
 | `--tolerance <KELVIN>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far the reference room may sit from its target before the curve should move |
-| `--settled-within <KELVIN>` | `0.4` | How far a room's daily means may stray over the days a run is read over |
-| `--settled-days <N>` | `3` | How many whole days that agree a run is read over at least: 2 for a light house in a hurry, 4 for a very heavy one |
+| `--settled-within <KELVIN>` | `0.4` | How far a room's daily means may stray over the days a run is read over for the room to count as settled |
+| `--settled-days <N>` | `3` | How many whole days a run is read over at least: 2 for a light house in a hurry, 4 for a very heavy one |
+| `--min-settled <F>` | `0.8` | How far every room must have come towards where it settles for a run to count towards the Heizkurve and how the valves act: 0.8 for 80% of the way |
 | `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover; less is data missing, and the run is not read |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `hydronic-balancing.html` | Where to write the report |

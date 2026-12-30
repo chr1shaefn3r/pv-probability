@@ -181,8 +181,8 @@ fn overview(results: &[RunResult], options: &ReportOptions) -> String {
     let rooms = options.rooms();
     let mut html = String::from(
         "<section class=\"panel overview\"><h2>Runs</h2><div class=\"table-scroll\"><table>\
-         <caption>Every run in the runs file, in its order. Each is read over its last days on \
-         which the rooms had settled.</caption><thead><tr><th scope=\"col\">Run</th>\
+         <caption>Every run in the runs file, in its order. Each is read over its last days, \
+         and says how settled its rooms were by then.</caption><thead><tr><th scope=\"col\">Run</th>\
          <th scope=\"col\" class=\"text\">Days</th><th scope=\"col\" class=\"text\">Heizkurve\
          </th><th scope=\"col\">Outside</th><th scope=\"col\" class=\"text\">Read over</th>\
          <th scope=\"col\" class=\"text\">Coldest against its target</th><th scope=\"col\">\
@@ -193,18 +193,24 @@ fn overview(results: &[RunResult], options: &ReportOptions) -> String {
         let (outside, read, coldest, spread, next) = match &result.settled {
             Some(settled) => (
                 table_celsius(settled.outside),
-                format!(
-                    "{} settled day{}",
-                    settled.days,
-                    if settled.days == 1 { "" } else { "s" }
-                ),
+                days_read(settled),
                 format!(
                     "{} {}",
                     rooms[settled.reference].name,
                     format_kelvin(-settled.curve.rooms)
                 ),
                 format_spread(settled.spread),
-                next_steps(settled, run.heizkurve),
+                match (settled.settling.enough, result.still_going()) {
+                    (true, _) => next_steps(settled, run.heizkurve),
+                    (false, true) => format!(
+                        "keep the conditions - so far: {}",
+                        next_steps(settled, run.heizkurve)
+                    ),
+                    (false, false) => format!(
+                        "repeat it, longer - it said: {}",
+                        next_steps(settled, run.heizkurve)
+                    ),
+                },
             ),
             None => (
                 result
@@ -219,12 +225,10 @@ fn overview(results: &[RunResult], options: &ReportOptions) -> String {
                         "take a fresh copy of the database".to_string()
                     }
                     Status::DataMissing => "drop the missing days or repeat it".to_string(),
-                    Status::Settling { .. } | Status::TooShort | Status::NotRecorded
-                        if result.still_going() =>
-                    {
+                    Status::TooShort | Status::NotRecorded if result.still_going() => {
                         "keep the conditions".to_string()
                     }
-                    Status::Settling { .. } | Status::TooShort => "repeat it, longer".to_string(),
+                    Status::TooShort => "repeat it, longer".to_string(),
                     _ => "-".to_string(),
                 },
             ),
@@ -286,8 +290,7 @@ fn next_steps(settled: &Settled, heizkurve: Heizkurve) -> String {
 
 fn status_word(status: &Status) -> &'static str {
     match status {
-        Status::Settled { .. } => "settled",
-        Status::Settling { .. } => "not settled",
+        Status::Read { .. } => "read",
         Status::TooShort => "too short",
         Status::NotRecorded => "nothing on record yet",
         Status::DataMissing => "data missing",
@@ -299,14 +302,23 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
     let run = &result.run;
     let rooms = options.rooms();
     let still_going = result.still_going();
-    let (chip, chip_class) = match &result.status {
-        Status::DataMissing => ("Data missing", "missing"),
-        Status::Settled { .. } => ("Settled", "settled"),
-        Status::Settling { .. } | Status::TooShort if still_going => {
-            ("Not settled yet", "settling")
+    let (chip, chip_class) = match (&result.status, &result.settled) {
+        (Status::DataMissing, _) => ("Data missing".to_string(), "missing"),
+        (Status::Read { .. }, Some(settled)) => {
+            let settling = &settled.settling;
+            let share = settled_percent(settling.share);
+            match (settling.share >= 1.0, settling.enough, still_going) {
+                (true, _, _) => ("Settled".to_string(), "settled"),
+                (false, true, _) => (format!("{share} settled"), "settled"),
+                (false, false, true) => (format!("{share} settled so far"), "settling"),
+                (false, false, false) => (format!("Only {share} settled"), "settling"),
+            }
         }
-        Status::Settling { .. } | Status::TooShort => ("Never settled", "settling"),
-        Status::NotRecorded => ("Nothing on record yet", "settling"),
+        (Status::Read { .. } | Status::TooShort, _) if still_going => {
+            ("Not settled yet".to_string(), "settling")
+        }
+        (Status::Read { .. } | Status::TooShort, _) => ("Too short".to_string(), "settling"),
+        (Status::NotRecorded, _) => ("Nothing on record yet".to_string(), "settling"),
     };
     let mut html = format!(
         "<section class=\"panel run\" id=\"run-{}\"><div class=\"run-head\"><h2>{} · {}</h2>\
@@ -355,17 +367,12 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
             format!("{outside}, its daily means {} apart", format_spread(range)),
         ));
     }
-    if let (Some(settled), Status::Settled { from }) = (&result.settled, &result.status) {
+    if let (Some(settled), Status::Read { from }) = (&result.settled, &result.status) {
         let first = result.days[*from].date;
         let last = result.days[result.days.len() - 1].date;
         facts.push((
             "Read over".to_string(),
-            format!(
-                "{}: {} settled day{}",
-                date_range(first, Some(last)),
-                settled.days,
-                if settled.days == 1 { "" } else { "s" }
-            ),
+            format!("{}: {}", date_range(first, Some(last)), days_read(settled)),
         ));
     }
     if run.settings.iter().any(Option::is_some) {
@@ -406,13 +413,14 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
                 members: &members,
                 mixed: settled.mixed,
             };
+            html.push_str(&settling_note(result, settled, &rooms, options.settings));
             html.push_str(&verdicts(&view, run.heizkurve, options.settings, together));
             html.push_str(&deviation_key(&view, options.settings.tolerance));
             html.push_str(&deviation_chart(&view, options.settings.tolerance));
             html.push_str(&room_table(&view, &run.targets));
         }
         None if result.data_missing() => html.push_str(&missing_box(result, options)),
-        None => html.push_str(&waiting(result, &rooms, options.settings)),
+        None => html.push_str(&waiting(result)),
     }
     if !result.days.is_empty() {
         html.push_str(&day_table(result, &rooms, &run.targets, &run.undersupplied));
@@ -510,8 +518,29 @@ fn next_settings(view: &View<'_>) -> String {
     }
     let settled = view.settled;
     let mut items = Vec::new();
+    // A room of a run not settled enough, still moving the way a change would move it.
+    let moving = |room: usize| {
+        settled
+            .settling
+            .rooms
+            .get(room)
+            .copied()
+            .flatten()
+            .filter(|settling| !settled.settling.enough && settling.share < 1.0)
+    };
     let (mut guesses, mut measured, mut unclear) = (Vec::new(), Vec::new(), Vec::new());
     for room in advice::order(settled) {
+        let still_moving = |expected: f64| -> String {
+            match moving(room) {
+                Some(settling) if settling.to_go * expected > 0.0 => format!(
+                    ". But it was still getting {} by itself, about {} to go: wait until the run \
+                     is settled enough before moving it",
+                    if expected < 0.0 { "cooler" } else { "warmer" },
+                    escape(&format_spread(settling.to_go.abs()))
+                ),
+                _ => String::new(),
+            }
+        };
         let label = view.rooms[room];
         let name = escape(label.name);
         let what = label.valve();
@@ -553,7 +582,7 @@ fn next_settings(view: &View<'_>) -> String {
                     ", if the loop gets that far"
                 } else {
                     ""
-                }
+                } + &still_moving(*expected)
             }
             Next::AtLimit => {
                 let warmer = view.above(room) < 0.0;
@@ -1059,54 +1088,15 @@ fn verdicts(view: &View<'_>, heizkurve: Heizkurve, settings: Settings, together:
 }
 
 /// What a run that has not settled waits for.
-fn waiting(result: &RunResult, rooms: &[Label<'_>], settings: Settings) -> String {
-    let band = format_spread(settings.settled_within);
+fn waiting(result: &RunResult) -> String {
     let days = result.min_days;
     let still_going = result.still_going();
     let floors = " Old walls and heated floors hold days of heat, so a room can creep on a \
                   little each day long after the valves were opened: that many days show it.";
     let text = match &result.status {
-        Status::Settling { moved } => {
-            let (before, last) = (
-                result.days[result.days.len() - days].date,
-                result.days[result.days.len() - 1].date,
-            );
-            let moved: Vec<String> = moved
-                .iter()
-                .map(|(room, kelvin)| {
-                    format!(
-                        "<strong>{}</strong> {}",
-                        escape(rooms[*room].name),
-                        escape(&format_kelvin(*kelvin))
-                    )
-                })
-                .collect();
-            let movement = format!(
-                "{} moved from {} to {}",
-                joined(&moved),
-                escape(&day_month(before)),
-                escape(&day_month(last))
-            );
-            if still_going {
-                format!(
-                    "{movement}: the house is still finding its level. Keep the conditions and \
-                     read again tomorrow; the run is read once every room's daily mean stays \
-                     within {band} over {} whole days.{floors}",
-                    in_words(days)
-                )
-            } else {
-                format!(
-                    "{movement}: the run ended before the house had settled. Repeat it for \
-                     longer - every room's daily mean has to stay within {band} over {} whole \
-                     days.{floors}",
-                    in_words(days)
-                )
-            }
-        }
         Status::TooShort => format!(
-            "{} whole day{} so far. A run is read over {} whole days at least on which every \
-             room's daily mean stays within {band}, after the day or so the house takes to \
-             settle{}.{floors}",
+            "{} whole day{} so far. A run is read over {} whole days at least, after the day or \
+             so the house takes to find its level{}.{floors}",
             capitalised(&in_words(result.days.len())),
             if result.days.len() == 1 { "" } else { "s" },
             in_words(days),
@@ -1124,10 +1114,97 @@ fn waiting(result: &RunResult, rooms: &[Label<'_>], settings: Settings) -> Strin
             ),
             None => "No day of the run is on record yet.".to_string(),
         },
-        Status::DataMissing => String::new(),
-        Status::Settled { .. } => String::new(),
+        Status::DataMissing | Status::Read { .. } => String::new(),
     };
     format!("<div class=\"verdict waiting\"><p>{text}</p></div>")
+}
+
+/// `85%`: how settled a run is, never rounded up to a whole run settled.
+fn settled_percent(share: f64) -> String {
+    format!("{:.0}%", (share * 100.0).floor())
+}
+
+/// `5 settled days`, `3 days, 85% settled`: the days a run is read over, and how settled
+/// they are.
+fn days_read(settled: &Settled) -> String {
+    let days = format!(
+        "{} {}day{}",
+        settled.days,
+        if settled.settling.share >= 1.0 {
+            "settled "
+        } else {
+            ""
+        },
+        if settled.days == 1 { "" } else { "s" }
+    );
+    if settled.settling.share >= 1.0 {
+        days
+    } else {
+        format!(
+            "{days}, {} settled",
+            settled_percent(settled.settling.share)
+        )
+    }
+}
+
+/// How settled a run that has not settled all the way was: how far its slowest room still
+/// had to go, and its widest room's range over the days read, against the share that counts.
+fn settling_note(
+    result: &RunResult,
+    settled: &Settled,
+    rooms: &[Label<'_>],
+    settings: Settings,
+) -> String {
+    let settling = &settled.settling;
+    let (Some(slowest), Some(widest)) = (settling.slowest, settling.widest) else {
+        return String::new();
+    };
+    let (Some(slow), Some(wide)) = (settling.rooms[slowest], settling.rooms[widest]) else {
+        return String::new();
+    };
+    let share = settled_percent(settling.share);
+    let enough = settled_percent(settings.min_settled);
+    let first = result.days.first().map(|day| day.date);
+    let got = format!(
+        "<strong>{share} settled.</strong> By how it was slowing, <strong>{}</strong> got within \
+         about {} of where it settles, still getting {}: {share} of the way from {}.",
+        escape(rooms[slowest].name),
+        escape(&format_spread(slow.to_go.abs())),
+        if slow.to_go < 0.0 { "cooler" } else { "warmer" },
+        escape(&first.map(day_month).unwrap_or_default())
+    );
+    let moved = format!(
+        " {} daily means still lay {} apart over the {} days read{}.",
+        escape(&format!("{}'s", rooms[widest].name)),
+        escape(&format_spread(wide.range)),
+        in_words(settled.days),
+        if widest == slowest {
+            String::new()
+        } else {
+            format!(", {} of the way there", settled_percent(wide.share))
+        }
+    );
+    let floors = " Old walls and heated floors hold days of heat, so a room can creep on a \
+                  little each day long after the valves were opened.";
+    if settling.enough {
+        format!(
+            "<p class=\"note settling\">{got}{moved} {enough} is enough: the run counts towards \
+             the Heizkurve and how the valves act. Its figures are where the rooms were, the \
+             last of the way still to come.</p>"
+        )
+    } else if result.still_going() {
+        format!(
+            "<div class=\"verdict waiting\"><p>{got}{moved} Keep the conditions and read again \
+             tomorrow: the run counts towards the Heizkurve and how the valves act once every \
+             room has come {enough} of the way. What it says so far is below.{floors}</p></div>"
+        )
+    } else {
+        format!(
+            "<div class=\"verdict waiting\"><p>{got}{moved} The run ended short of the {enough} \
+             that counts, so it does not count towards the Heizkurve or how the valves act; what \
+             it says is below all the same. Repeat it for longer to count it.{floors}</p></div>"
+        )
+    }
 }
 
 /// The key above a run's chart.
@@ -1380,12 +1457,14 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
         .iter()
         .any(|room| view.rooms[*room].heating == Heating::Underfloor);
     let settings = view.has_settings();
+    // A run not settled all the way says how far every room still had to go.
+    let moving = view.settled.settling.share < 1.0;
     let mut html = format!(
-        "<div class=\"table-scroll\"><table><caption>Every room's mean over the settled days. \
+        "<div class=\"table-scroll\"><table><caption>Every room's mean over the days read. \
          From {0} is how far above {0}, {1}, it settled, both against their targets: what its \
-         {2} is for.{4}</caption><thead><tr><th scope=\"col\">Room</th><th scope=\"col\">\
-         Settled at</th><th scope=\"col\">Target</th><th scope=\"col\">Against target</th>\
-         <th scope=\"col\">From {0}</th>{5}<th scope=\"col\" class=\"text\">{3}</th></tr>\
+         {2} is for.{6}{4}</caption><thead><tr><th scope=\"col\">Room</th><th scope=\"col\">\
+         {7}</th><th scope=\"col\">Target</th><th scope=\"col\">Against target</th>\
+         <th scope=\"col\">From {0}</th>{8}{5}<th scope=\"col\" class=\"text\">{3}</th></tr>\
          </thead><tbody>",
         escape(view.reference().name),
         view.phrase(),
@@ -1406,8 +1485,29 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
             "<th scope=\"col\">Set</th>"
         } else {
             ""
+        },
+        if moving {
+            " To go is how far a room still had to go by how it was slowing."
+        } else {
+            ""
+        },
+        if moving { "Read at" } else { "Settled at" },
+        if moving {
+            "<th scope=\"col\">To go</th>"
+        } else {
+            ""
         }
     );
+    let to_go = |room: usize| -> String {
+        if !moving {
+            return String::new();
+        }
+        let cell = match view.settled.settling.rooms[room] {
+            Some(settling) if settling.share < 1.0 => format_kelvin(settling.to_go),
+            _ => "-".to_string(),
+        };
+        format!("<td>{}</td>", escape(&cell))
+    };
     for room in view.members {
         let label = view.rooms[*room];
         let _ = write!(
@@ -1426,12 +1526,13 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
                 };
                 let _ = write!(
                     html,
-                    "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>{}<td class=\"text{}\">{}</td>\
-                     </tr>",
+                    "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>{}{}<td class=\"text{}\">{}\
+                     </td></tr>",
                     escape(&table_celsius(result.temperature)),
                     escape(&table_celsius(targets[*room])),
                     escape(&format_kelvin(result.deviation)),
                     escape(&format_from_reference(result.above_reference)),
+                    to_go(*room),
                     if settings {
                         format!("<td>{}</td>", escape(&setting_cell(view.run, *room)))
                     } else {
@@ -1451,9 +1552,10 @@ fn room_table(view: &View<'_>, targets: &[f64]) -> String {
             None => {
                 let _ = write!(
                     html,
-                    "<td>-</td><td>{}</td><td>-</td><td>-</td>{}<td class=\"text\">not recorded\
-                     </td></tr>",
+                    "<td>-</td><td>{}</td><td>-</td><td>-</td>{}{}<td class=\"text\">not \
+                     recorded</td></tr>",
                     escape(&table_celsius(targets[*room])),
+                    if moving { "<td>-</td>" } else { "" },
                     if settings {
                         format!("<td>{}</td>", escape(&setting_cell(view.run, *room)))
                     } else {
@@ -1488,7 +1590,7 @@ fn day_table(
     undersupplied: &[usize],
 ) -> String {
     let from = match result.status {
-        Status::Settled { from } => Some(from),
+        Status::Read { from } => Some(from),
         _ => None,
     };
     // Every day read, in order: those that counted, by their place among them, and those
@@ -1631,7 +1733,7 @@ fn missing_box(result: &RunResult, options: &ReportOptions) -> String {
             html,
             "<p>Check the thermometers named - a flat battery, a lost connection, Home \
              Assistant down. If the missing days lie at the start or the end of the run, move \
-             its first_day or last_day past them: {} days that agree are still enough. \
+             its first_day or last_day past them: {} days are still enough to read it. \
              Otherwise repeat the run.</p>",
             in_words(result.min_days)
         );
@@ -1755,8 +1857,8 @@ fn curve_section(reading: &CurveReading, options: &ReportOptions, listed: &[usiz
     let Some(reference) = reading.reference else {
         let _ = write!(
             html,
-            "<p>No run has settled yet: the curve is read from what the settled ones needed. Set \
-             now, in run {}: {}.</p></section>",
+            "<p>No run has settled enough yet: the curve is read from what the runs settled \
+             enough needed. Set now, in run {}: {}.</p></section>",
             reading.now_run,
             escape(&now)
         );
@@ -2221,14 +2323,16 @@ fn checklist(options: &ReportOptions) -> String {
          from radiators, outside walls and direct sun. A radiator thermostat reads the air \
          beside the radiator, warmest just when its valve is open.</li>",
     );
-    let agree = options.settings.settled_days;
+    let read = options.settings.settled_days;
     let _ = write!(
         html,
         "<li><strong>{} days at least, better a week:</strong> a day or two for the house to \
-         settle - old walls hold days of heat, a heated floor's screed more - and {} that \
-         agree. Read the report every day; it says when the rooms have settled.</li>",
-        capitalised(&in_words(agree + 2)),
-        in_words(agree)
+         find its level - old walls hold days of heat, a heated floor's screed more - and {} to \
+         read it over. Read the report every day; it says how settled the rooms are, and the \
+         run counts once they have come {} of the way.</li>",
+        capitalised(&in_words(read + 2)),
+        in_words(read),
+        settled_percent(options.settings.min_settled)
     );
     html.push_str(
         "<li><strong>Every change between runs written down.</strong> The runs file keeps every \

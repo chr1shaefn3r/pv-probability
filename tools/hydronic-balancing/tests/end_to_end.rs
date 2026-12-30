@@ -206,9 +206,16 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         next("run 4 "),
         "  a mild run: set the valves by a run below 5 °C"
     );
-    // The runs together ask for a flatter curve, which the last run is on, still settling.
+    // The runs together ask for a flatter curve, which the last run is on, still settling:
+    // read all the same, with how far it had come and what it says so far, which does not
+    // count towards the curve yet.
     let run = line(&stdout, "run 5 ");
-    assert!(run.contains("not settled yet - Bedroom"), "{run}");
+    assert!(
+        run.contains("53% settled so far over 3 days at 3 °C outside (Bedroom -0.6 K to go)"),
+        "{run}"
+    );
+    assert!(run.contains("throttle Bedroom"), "{run}");
+    assert!(next("run 5 ").starts_with("  so far, set for the next run: Bedroom 2 to"));
     let curve = line(&stdout, "heizkurve: ");
     assert!(
         curve.contains("runs 1, 2, 3 and 4") && curve.contains("Neigung 1.1, Niveau +2"),
@@ -220,7 +227,10 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     for expected in [
         "<svg class=\"deviation-chart\"",
         "<svg class=\"curve-chart\"",
-        "Not settled yet",
+        "53% settled so far",
+        "By how it was slowing, <strong>Bedroom</strong> got within about 0.6 K of where it \
+         settles, still getting cooler: 53% of the way from 26 Feb.",
+        "But it was still getting cooler by itself, about 0.6 K to go",
         "A mild run",
         "Before every run",
         "Five days at least, better a week",
@@ -260,15 +270,19 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         &["--to", "2025-01-09"],
     ));
     assert!(stdout.contains("1 run, 0 settled"), "{stdout}");
+    // Three days into the first run, the floors still warming: read as far as it has come.
     let run = line(&stdout, "run 1 ");
-    assert!(run.contains("not settled yet"), "{run}");
+    assert!(run.contains("25% settled so far over 3 days"), "{run}");
+    assert!(run.contains("(Kitchen +3.1 K to go)"), "{run}");
+    assert!(run.contains("throttle Bedroom and Living room"), "{run}");
     assert!(
         stdout.contains("note: runs 2, 3, 4 and 5 lie outside --from and --to"),
         "{stdout}"
     );
     let html = std::fs::read_to_string(&early).unwrap();
     assert!(html.contains("Keep the conditions and read again tomorrow"));
-    assert!(html.contains("No run has settled yet"));
+    assert!(html.contains("No run has settled enough yet"));
+    assert!(html.contains("<th scope=\"col\">To go</th>"));
 
     // The office listed as undersupplied: the living room sets the curve, which comes down
     // further, and the office is named as short of its target.

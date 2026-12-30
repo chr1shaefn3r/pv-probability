@@ -28,8 +28,7 @@ use hydronic_balancing::analysis::{
 use hydronic_balancing::cli::Args;
 use hydronic_balancing::curve::{format_neigung, format_niveau, round_niveau};
 use hydronic_balancing::report::{
-    ReportOptions, date_range, day_month, format_celsius, format_kelvin, format_spread, joined,
-    missing, page,
+    ReportOptions, date_range, format_celsius, format_kelvin, format_spread, joined, missing, page,
 };
 use hydronic_balancing::runs::{Run, Runs};
 use hydronic_balancing::valves;
@@ -204,6 +203,7 @@ fn run() -> Result<Outcome> {
         tolerance: config.tolerance,
         settled_within: config.settled_within,
         settled_days: config.settled_days,
+        min_settled: config.min_settled,
         min_coverage: config.min_day_coverage,
         // The last day --to reads: a run going on beyond it is read as one still going.
         until: config
@@ -228,7 +228,12 @@ fn run() -> Result<Outcome> {
 
     let settled = results
         .iter()
-        .filter(|result| result.settled.is_some())
+        .filter(|result| {
+            result
+                .settled
+                .as_ref()
+                .is_some_and(|settled| settled.settling.enough)
+        })
         .count();
     println!(
         "wrote {}: {} run{}, {settled} settled, {:.0} kB, {:.2?}",
@@ -365,20 +370,6 @@ fn run_line(result: &RunResult, rooms: &[&str], settings: Settings) -> String {
     );
     let Some(settled) = &result.settled else {
         let status = match &result.status {
-            Status::Settling { moved } => {
-                let moved: Vec<String> = moved
-                    .iter()
-                    .map(|(room, kelvin)| format!("{} {}", rooms[*room], format_kelvin(*kelvin)))
-                    .collect();
-                let last = result.days.len() - 1;
-                format!(
-                    "not settled{} - {} from {} to {}",
-                    if result.still_going() { " yet" } else { "" },
-                    joined(&moved),
-                    day_month(result.days[last + 1 - result.min_days].date),
-                    day_month(result.days[last].date)
-                )
-            }
             Status::TooShort => format!(
                 "too short to read - {} whole day{}, and {} needed",
                 result.days.len(),
@@ -390,7 +381,7 @@ fn run_line(result: &RunResult, rooms: &[&str], settings: Settings) -> String {
                 "data missing, not read - {}",
                 missing(result, rooms, settings.min_coverage).join("; ")
             ),
-            Status::Settled { .. } => unreachable!("a settled run has its reading"),
+            Status::Read { .. } => unreachable!("a run read has its reading"),
         };
         return format!("{head}: {status}");
     };
@@ -462,7 +453,15 @@ fn run_line(result: &RunResult, rooms: &[&str], settings: Settings) -> String {
         }
     }
     let next = if !next.is_empty() {
-        format!("\n  set for the next run: {}", joined(&next))
+        format!(
+            "\n  {}set for the next run: {}",
+            if settled.settling.enough {
+                ""
+            } else {
+                "so far, "
+            },
+            joined(&next)
+        )
     } else if settled.outside > MILD
         && !settled.balanced()
         && run.settings.iter().any(Option::is_some)
@@ -474,9 +473,23 @@ fn run_line(result: &RunResult, rooms: &[&str], settings: Settings) -> String {
     } else {
         String::new()
     };
+    // How settled it was, and how far its slowest room still had to go.
+    let settling = &settled.settling;
+    let share = format!("{:.0}%", (settling.share * 100.0).floor());
+    let how = match (settling.share >= 1.0, settling.enough, result.still_going()) {
+        (true, _, _) => "settled".to_string(),
+        (false, true, _) => format!("{share} settled"),
+        (false, false, true) => format!("{share} settled so far"),
+        (false, false, false) => format!("only {share} settled"),
+    };
+    let to_go = settling
+        .slowest
+        .and_then(|room| Some((room, settling.rooms[room]?)))
+        .map(|(room, slowest)| format!(" ({} {} to go)", rooms[room], format_kelvin(slowest.to_go)))
+        .unwrap_or_default();
     format!(
-        "{head}: settled over {} days at {} outside - spread {}: {spread}; {} {} at {}{cost}: \
-         {curve}{next}",
+        "{head}: {how} over {} days at {} outside{to_go} - spread {}: {spread}; {} {} at \
+         {}{cost}: {curve}{next}",
         settled.days,
         format_celsius(settled.outside),
         format_spread(settled.spread),
@@ -580,6 +593,10 @@ fn metadata(
             "{:.1} K over {} days",
             settings.settled_within, settings.settled_days
         ),
+    ));
+    metadata.push((
+        "Settled enough".to_string(),
+        format!("{:.0}% of the way", settings.min_settled * 100.0),
     ));
     if outside.source == SourceKind::States {
         metadata.push((

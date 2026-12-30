@@ -11,11 +11,16 @@ use ha_recorder::{RecorderArgs, RecorderConfig};
 /// balanced, unless told otherwise.
 pub const DEFAULT_TOLERANCE: f64 = 0.5;
 
-/// How far a room's daily means may stray on the days a run counts as settled, in kelvin.
+/// How far a room's daily means may stray over the days a run is read over for the room to
+/// count as settled, in kelvin.
 pub const DEFAULT_SETTLED_WITHIN: f64 = 0.4;
 
-/// How many whole days that agree a run is read over at least.
+/// How many whole days a run is read over at least.
 pub const DEFAULT_SETTLED_DAYS: usize = 3;
+
+/// How far every room must have come towards where it settles for a run to count towards
+/// the Heizkurve and how the valves act, as a share.
+pub const DEFAULT_MIN_SETTLED: f64 = 0.8;
 
 /// Double-check a hydronic balancing done by hand: how warm every room settled against
 /// its target in every run with all valves open, what to throttle, and where the
@@ -56,21 +61,31 @@ pub struct Args {
     #[arg(long, value_name = "KELVIN", default_value_t = DEFAULT_TOLERANCE)]
     pub tolerance: f64,
 
-    /// How far a room's daily means may stray over the days a run counts as settled, in
-    /// kelvin.
+    /// How far a room's daily means may stray over the days a run is read over for the room
+    /// to count as settled, in kelvin.
     ///
     /// A run is read over its last days on which every room's daily mean stayed within
-    /// this: the days before are the house still moving.
+    /// this - the days before are the house still moving - or else over its last
+    /// --settled-days days. A room whose means strayed further is read by how it was slowing:
+    /// how far it still had to go, and what share of the way it had come.
     #[arg(long, value_name = "KELVIN", default_value_t = DEFAULT_SETTLED_WITHIN)]
     pub settled_within: f64,
 
-    /// How many whole days that agree a run is read over at least.
+    /// How many whole days a run is read over at least.
     ///
     /// Old solid walls hold days of heat, and a heated floor's screed more, so a room can
     /// creep on a little each day long after the valves were opened: three days show such
     /// a creep where two can hide it. 2 for a light house in a hurry, 4 for a very heavy one.
     #[arg(long, value_name = "N", default_value_t = DEFAULT_SETTLED_DAYS)]
     pub settled_days: usize,
+
+    /// How far every room must have come towards where it settles for a run to count
+    /// towards the Heizkurve and how the valves act: 0.8 for 80% of the way.
+    ///
+    /// A run short of it is read all the same: it says how settled it is, and what it says
+    /// so far.
+    #[arg(long, value_name = "F", default_value_t = DEFAULT_MIN_SETTLED)]
+    pub min_settled: f64,
 
     /// How much of a day a thermometer must have covered for the day to count.
     #[arg(long, value_name = "F", default_value_t = 0.9)]
@@ -101,6 +116,7 @@ pub struct Config {
     pub tolerance: f64,
     pub settled_within: f64,
     pub settled_days: usize,
+    pub min_settled: f64,
     pub min_day_coverage: f64,
 }
 
@@ -122,6 +138,11 @@ impl Args {
             );
         }
         ensure!(
+            self.min_settled.is_finite() && self.min_settled > 0.0 && self.min_settled <= 1.0,
+            "--min-settled must be a share greater than 0 and at most 1, 0.8 for 80%, got {}",
+            self.min_settled
+        );
+        ensure!(
             self.min_day_coverage.is_finite()
                 && self.min_day_coverage > 0.0
                 && self.min_day_coverage <= 1.0,
@@ -141,6 +162,7 @@ impl Args {
             tolerance: self.tolerance,
             settled_within: self.settled_within,
             settled_days: self.settled_days,
+            min_settled: self.min_settled,
             min_day_coverage: self.min_day_coverage,
         })
     }
@@ -180,6 +202,7 @@ mod tests {
         assert_eq!(args.tolerance, 0.5);
         assert_eq!(args.settled_within, 0.4);
         assert_eq!(args.settled_days, 3);
+        assert_eq!(args.min_settled, 0.8);
         assert_eq!(args.min_day_coverage, 0.9);
         assert_eq!(args.out, PathBuf::from("hydronic-balancing.html"));
         assert_eq!(args.runs, Some(PathBuf::from("runs.toml")));
@@ -212,6 +235,13 @@ mod tests {
         assert!(args(&["--settled-within", "5"]).resolve().is_err());
         assert!(args(&["--settled-days", "1"]).resolve().is_err());
         assert!(args(&["--settled-days", "4"]).resolve().is_ok());
+        assert!(args(&["--min-settled", "0"]).resolve().is_err());
+        assert!(
+            args(&["--min-settled", "80"]).resolve().is_err(),
+            "a share, not a percent"
+        );
+        assert!(args(&["--min-settled", "1"]).resolve().is_ok());
+        assert!(args(&["--min-settled", "0.5"]).resolve().is_ok());
         assert!(args(&["--min-day-coverage", "0"]).resolve().is_err());
         assert!(args(&["--threads", "0"]).resolve().is_err());
         assert!(args(&["--tolerance", "0.3"]).resolve().is_ok());

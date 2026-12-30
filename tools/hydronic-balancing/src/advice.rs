@@ -114,11 +114,17 @@ fn advise_run(
             .map(|room| room.map(|_| Next::Keep))
             .collect();
     }
-    // The room every other is read against: the reference of the first settled run, as the
-    // curve is read.
+    // The room every other is read against: the reference of the first run settled enough,
+    // as the curve is read.
     let anchor = results
         .iter()
-        .find_map(|result| result.settled.as_ref().map(|settled| settled.reference))
+        .find_map(|result| {
+            result
+                .settled
+                .as_ref()
+                .filter(|settled| settled.settling.enough)
+                .map(|settled| settled.reference)
+        })
         .unwrap_or(settled.reference);
     settled
         .rooms
@@ -269,8 +275,9 @@ fn response(
         return (assumed, Basis::Guess);
     }
     let anchor_now = results[results.len() - 1].run.settings[anchor];
-    // Every settled run, not a mild one, with both rooms on record and the anchor set as it
-    // is now: the room's setting, and the log of its balance against the anchor's.
+    // Every run settled enough, not a mild one, with both rooms on record and the anchor set
+    // as it is now: the room's setting, and the log of its balance against the anchor's. A
+    // room still on its way has not moved as far as its valve will move it.
     let points: Vec<(usize, Setting, f64)> = results
         .iter()
         .filter(|result| result.run.settings[anchor] == anchor_now)
@@ -278,7 +285,7 @@ fn response(
             let settled = result
                 .settled
                 .as_ref()
-                .filter(|settled| settled.outside <= MILD)?;
+                .filter(|settled| settled.settling.enough && settled.outside <= MILD)?;
             let setting = result.run.settings[room]?;
             let own = settled.rooms[room]?;
             let other = settled.rooms[anchor]?;
@@ -506,6 +513,7 @@ mod tests {
             tolerance: 0.5,
             settled_within: 0.4,
             settled_days: 3,
+            min_settled: 0.8,
             min_coverage: 0.9,
             until: None,
         };
@@ -554,5 +562,77 @@ mod tests {
         let second = settle(changes[1].to);
         assert!((second - 20.0).abs() < 0.5, "{second}");
         assert!(changes[1].to.less_than(changes[0].to, valve));
+    }
+
+    #[test]
+    fn a_run_short_of_settled_enough_does_not_tell_how_a_valve_acts() {
+        let valve = Valve::RaN15;
+        let radiator = Heating::Radiator;
+        let heizkurve = Heizkurve {
+            neigung: 1.4,
+            niveau: -4.0,
+            raumsoll: 20.0,
+        };
+        let settings = Settings {
+            tolerance: 0.5,
+            settled_within: 0.4,
+            settled_days: 3,
+            min_settled: 0.8,
+            min_coverage: 0.9,
+            until: None,
+        };
+        let series = |first: NaiveDate, means: &[f64]| -> Vec<DayMean> {
+            first
+                .iter_days()
+                .zip(means)
+                .map(|(date, mean)| DayMean {
+                    day: date.num_days_from_ce(),
+                    mean: *mean,
+                    covered_seconds: 86_400.0,
+                    day_seconds: 86_400.0,
+                })
+                .collect()
+        };
+        let (first, second) = (
+            NaiveDate::from_ymd_opt(2025, 1, 6).unwrap(),
+            NaiveDate::from_ymd_opt(2025, 1, 13).unwrap(),
+        );
+        let run = |number, first_day: NaiveDate, setting| Run {
+            number,
+            first_day,
+            last_day: Some(first_day + chrono::Days::new(4)),
+            heizkurve,
+            raumsoll_given: false,
+            targets: vec![20.0, 20.0],
+            undersupplied: Vec::new(),
+            settings: vec![Some(Setting::Open), Some(setting)],
+            changed: Vec::new(),
+            comment: String::new(),
+        };
+        let runs = [
+            run(1, first, Setting::Open),
+            run(2, second, Setting::Preset(4.0)),
+        ];
+        // Settled at N in the first run; throttled in the second, and still on its way down
+        // when it ended.
+        let falling: Vec<f64> = (0..5)
+            .map(|day| 22.0 - 2.5 * (1.0 - 0.8_f64.powi(day)))
+            .collect();
+        let outside = [series(first, &[0.0; 5]), series(second, &[0.0; 5])].concat();
+        let rooms = [
+            [series(first, &[20.0; 5]), series(second, &[20.0; 5])].concat(),
+            [series(first, &[22.0; 5]), series(second, &falling)].concat(),
+        ];
+        let results = analyse(&runs, &[radiator; 2], valve, &outside, &rooms, settings);
+        let settled = results[1].settled.as_ref().unwrap();
+        assert!(!settled.settling.enough, "{}", settled.settling.share);
+        match &settled.next[1] {
+            Some(Next::Set(change)) => assert_eq!(
+                change.basis,
+                Basis::Guess,
+                "how far it moved is not yet how far it will"
+            ),
+            other => panic!("{other:?}"),
+        }
     }
 }
