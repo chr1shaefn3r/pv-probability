@@ -25,9 +25,9 @@ override it. The reports that sum up months and years end with a **History** blo
 says what the recorder really covered - how many days, how many outages, the worst of them
 - because every figure above it is conditional on the time that was actually recorded.
 `hydronic-balancing` reads a few chosen days instead, and refuses a run with any of them
-missing. Every run is read over its last three days and counts, and the report says how far
-every room had come towards where it settles by then - "86% of the way" - and whether its
-daily means stayed within 0.4 K.
+missing. Every run is read over its last days that agree within 0.4 K, three at least, and
+counts; the report says how far every room had come towards where it settles by then - "86%
+of the way" - and whether its daily means stayed within 0.4 K.
 
 `lastprofil` writes the profile itself as well, as the CSV file the calculator takes.
 

@@ -11,7 +11,7 @@ use ha_recorder::{RecorderArgs, RecorderConfig};
 /// balanced, unless told otherwise.
 pub const DEFAULT_TOLERANCE: f64 = 0.5;
 
-/// How many whole days at its end a run is read over.
+/// How many whole days a run is read over at least.
 pub const DEFAULT_SETTLED_DAYS: usize = 3;
 
 /// Double-check a hydronic balancing done by hand: how warm every room settled against
@@ -53,12 +53,14 @@ pub struct Args {
     #[arg(long, value_name = "KELVIN", default_value_t = DEFAULT_TOLERANCE)]
     pub tolerance: f64,
 
-    /// How many whole days at its end a run is read over.
+    /// How many whole days a run is read over at least.
     ///
-    /// The days before are the house finding its level. Old solid walls hold days of heat,
-    /// and a heated floor's screed more, so a room can creep on a little each day long after
-    /// the valves were opened: three days show such a creep where two can hide it. 2 for a
-    /// light house in a hurry, 4 for a very heavy one.
+    /// A run is read over its last days on which every room's daily means stayed within
+    /// 0.4 K - the days before are the house still moving - or else over its last
+    /// --settled-days days. Old solid walls hold days of heat, and a heated floor's screed
+    /// more, so a room can creep on a little each day long after the valves were opened:
+    /// three days show such a creep where two can hide it. 2 for a light house in a hurry, 4
+    /// for a very heavy one.
     #[arg(long, value_name = "N", default_value_t = DEFAULT_SETTLED_DAYS)]
     pub settled_days: usize,
 
@@ -118,7 +120,7 @@ impl Args {
         );
         ensure!(
             (2..=10).contains(&self.settled_days),
-            "--settled-days must be from 2 to 10, got {}: one day cannot show a room moving",
+            "--settled-days must be from 2 to 10, got {}: one day cannot agree with itself",
             self.settled_days
         );
         if let Some(threads) = self.threads {

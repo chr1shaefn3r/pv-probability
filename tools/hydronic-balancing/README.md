@@ -49,14 +49,14 @@ wrote hydronic-balancing.html: 5 runs, 5 read, 160 kB, 7.47ms
 run 1 (6 to 12 January 2025): read over 3 days at -0.5 °C outside - spread 2.2 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +2.2 K (Office needs 2.1 K more supply than Living room would): Niveau 0 to -4
   set for the next run: Bedroom N to 4.5, Living room N to 5.5 and Kitchen 2.0 to 1.5 l/min
   how far the rooms had come: Living room 98%, Kitchen 92%, Office 98%, Bedroom 99%, Bathroom 91% - every room within 0.4 K
-run 2 (15 to 21 January 2025): read over 3 days at 0.1 °C outside - spread 1.3 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +0.1 K: the curve fits
-  set for the next run: Bedroom 4.5 to 3, Living room 5.5 to 4 and Kitchen 1.5 to 1.2 l/min
-  how far the rooms had come: Living room 98%, Kitchen 92%, Office 100%, Bedroom 98%, Bathroom 100% - every room within 0.4 K
-run 3 (24 to 30 January 2025): read over 3 days at -0.5 °C outside - spread 0.7 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
-  how far the rooms had come: Living room 100%, Kitchen 92%, Office 100%, Bedroom 96%, Bathroom 100% - every room within 0.4 K
-run 4 (8 to 14 February 2025): read over 3 days at 7.7 °C outside - spread 1.4 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
+run 2 (15 to 21 January 2025): read over 5 days at 0.1 °C outside - spread 1.2 K: throttle Bedroom and Living room; Office coldest radiator room against its target at +0.1 K: the curve fits
+  set for the next run: Bedroom 4.5 to 3.5 and Living room 5.5 to 4
+  how far the rooms had come: Living room 95%, Kitchen 86%, Office 100%, Bedroom 95%, Bathroom 100% - every room within 0.4 K
+run 3 (24 to 30 January 2025): read over 5 days at -0.5 °C outside - spread 0.6 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
+  how far the rooms had come: Living room 100%, Kitchen 85%, Office 100%, Bedroom 93%, Bathroom 100% - every room within 0.4 K
+run 4 (8 to 14 February 2025): read over 4 days at 7.6 °C outside - spread 1.4 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
   a mild run: set the valves by a run below 5 °C
-  how far the rooms had come: Living room 96%, Kitchen 100%, Office 98%, Bedroom 100%, Bathroom 91% - every room within 0.4 K
+  how far the rooms had come: Living room 95%, Kitchen 100%, Office 97%, Bedroom 100%, Bathroom 88% - every room within 0.4 K
 run 5 (from 26 February 2025): read over 3 days at 3 °C outside - spread 0.8 K: throttle Bedroom; Office coldest radiator room against its target at -0.1 K: the curve fits
   set for the next run: Bedroom 2 to 1.5
   how far the rooms had come: Living room 100%, Kitchen 100%, Office 100%, Bedroom 53%, Bathroom 27% - all within 0.4 K but Bedroom (1.2 K)
@@ -65,9 +65,10 @@ heizkurve: Neigung 1.1, Niveau +2 - runs 1, 2, 3, 4 and 5 (8.1 K apart outside) 
 open /home/you/hydronic-balancing.html
 ```
 
-A run is read over its last three days, however long it ran: the runs file says when it
-began and ended. Every room's line says how far it had come towards where it settles, and the
-rooms whose daily means strayed more than 0.4 K over those days are named.
+A run is read over its last days on which every room's daily mean stayed within 0.4 K, three
+at least, however long it ran: the runs file says when it began and ended. Every room's line
+says how far it had come towards where it settles, and the rooms whose daily means strayed
+more than 0.4 K over those days are named.
 
 The report has, from the top:
 
@@ -195,11 +196,11 @@ at the valve.
   and the valves have to suit the cold; a mild run's rooms do not count towards how a valve
   acts either.
 
-In the demo house, the first run's guesses leave the bedroom and the living room still warm -
-their old radiators' water barely cools - and the kitchen's slow floor a little; the third
-run, set close to the second run's measured steps, is balanced.
+In the demo house, the first run's guesses land the kitchen's floor and leave the bedroom
+and the living room still warm - their old radiators' water barely cools - and the second
+run's measured steps balance them.
 
-![The second run's spread verdict: the bedroom, the living room and the kitchen's floor still warm, and their next settings read from how they moved since the first run](docs/settings-light.png)
+![The second run's spread verdict: the bedroom and the living room still warm, and their next presettings read from how they moved since the first run](docs/settings-light.png)
 
 ## The runs file
 
@@ -270,11 +271,12 @@ but not to what, and assumes the reference room's valve stays fully open.
   covered `--min-day-coverage` of every day of a run (90% by default), and a run that has
   ended has to end before the database does. Otherwise the run has [data
   missing](#data-missing) and is not read.
-* **A run is read over its last three days** (`--settled-days`), however long it ran.
-  The house takes a day or two to find its level after the valves open, and old solid
-  walls - or a heated floor's screed - hold days of heat, so a room can creep on a little
-  each day long after: three days show such a creep where two can hide it. Every run read
-  counts towards the Heizkurve and towards how the valves act.
+* **A run is read over its last days that agree.** The house takes a day or two to find
+  its level after the valves open, and old solid walls - or a heated floor's screed - hold
+  days of heat, so a room can creep on a little each day long after: three days show such a
+  creep where two can hide it. A run is read over its last days on which every room's daily
+  mean stayed within 0.4 K, three of them at least (`--settled-days`), or else over its last
+  three days. Every run read counts towards the Heizkurve and towards how the valves act.
 * **Every room says how far it had come.** A room settles by closing about the same share
   of the way left every day, so the curve of that kind closest to its daily means since
   the run's first day says where it started and where it was heading. Its mean over the
@@ -374,7 +376,7 @@ report says so.
 Raising the Niveau and lowering it are not the only answer: a reference room needing more
 in the mild than the cold provides is a curve too steep, and lowering the Niveau to make
 up for it leaves the rooms cold in mild weather. That is what the demo house shows: run 3
-fits at -0.5 °C on Neigung 1.4 and Niveau -4, run 4 at 7.7 °C on the same curve is 1 K
+fits at -0.5 °C on Neigung 1.4 and Niveau -4, run 4 at 7.6 °C on the same curve is 1 K
 short, and the runs together ask for Neigung 1.1 and Niveau +2.
 
 ## Before every run
@@ -412,7 +414,7 @@ to note anything that did not hold:
 | `--rooms <FILE>` | required | The [rooms file](../heating-energy/README.md#the-rooms-file): floors, rooms, their thermometers, and which are heated from the floor |
 | `--runs <FILE>` | required | The [runs file](#the-runs-file): every run's days, curve, targets, valve settings and comment |
 | `--tolerance <KELVIN>` | `0.5` | How far apart rooms may settle against their targets and count as balanced, and how far the reference room may sit from its target before the curve should move |
-| `--settled-days <N>` | `3` | How many whole days at its end a run is read over: 2 for a light house in a hurry, 4 for a very heavy one |
+| `--settled-days <N>` | `3` | How many whole days a run is read over at least: 2 for a light house in a hurry, 4 for a very heavy one |
 | `--min-day-coverage <F>` | `0.9` | How much of a day a thermometer must cover; less is data missing, and the run is not read |
 | `--threads <N>` | one per core | Cap the rayon worker threads |
 | `-o, --out <FILE>` | `hydronic-balancing.html` | Where to write the report |

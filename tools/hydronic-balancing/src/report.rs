@@ -1057,7 +1057,7 @@ fn waiting(result: &RunResult) -> String {
                   little each day long after the valves were opened: that many days show it.";
     let text = match &result.status {
         Status::TooShort => format!(
-            "{} whole day{} so far. A run is read over its last {} whole days, after the day or \
+            "{} whole day{} so far. A run is read over {} whole days at least, after the day or \
              so the house takes to find its level{}.{floors}",
             capitalised(&in_words(result.days.len())),
             if result.days.len() == 1 { "" } else { "s" },
@@ -2433,10 +2433,11 @@ fn checklist(options: &ReportOptions) -> String {
         html,
         "<li><strong>{} days at least, better a week:</strong> a day or two for the house to \
          find its level - old walls hold days of heat, a heated floor's screed more - and {} to \
-         read it over. The report reads every run over its last {1} days and says how far every \
-         room had come by then.</li>",
+         read it over. The report reads every run over its last days within {2}, {1} at least, \
+         and says how far every room had come by then.</li>",
         capitalised(&in_words(read + 2)),
-        in_words(read)
+        in_words(read),
+        escape(&format_spread(WITHIN))
     );
     html.push_str(
         "<li><strong>Every change between runs written down.</strong> The runs file keeps every \

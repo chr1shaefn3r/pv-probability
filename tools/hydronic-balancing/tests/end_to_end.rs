@@ -215,18 +215,21 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         run.contains("(Office needs 2.1 K more supply than Living room would)"),
         "{run}"
     );
-    // The curve lowered as it said: it fits. The two radiators fell short, and how far they
-    // moved says how far to go; the kitchen's floor, slowest to settle, still a little warm.
+    // The curve lowered as it said: it fits. The kitchen's loop landed; the two radiators
+    // fell short, and how far they moved says how far to go. Its last five days agree, and
+    // it is read over all of them.
     let run = line(&stdout, "run 2 ");
     assert!(
-        run.contains("throttle Bedroom, Living room and Kitchen"),
+        run.contains(
+            ": read over 5 days at 0.1 °C outside - spread 1.2 K: throttle Bedroom and Living \
+             room;"
+        ),
         "{run}"
     );
     assert!(run.contains("the curve fits"), "{run}");
     assert_eq!(
         next("run 2 "),
-        "  set for the next run: Bedroom 4.5 to 3, Living room 5.5 to 4 and Kitchen 1.5 to 1.2 \
-         l/min"
+        "  set for the next run: Bedroom 4.5 to 3.5 and Living room 5.5 to 4"
     );
     // Those two throttled further: balanced.
     let run = line(&stdout, "run 3 ");
@@ -283,8 +286,8 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "<strong>Bedroom</strong>: valve from N to <strong>4.5</strong> - about",
         "<strong>Kitchen</strong>: loop from 2.0 to <strong>1.5 l/min</strong>",
         "Bedroom, Living room and Kitchen are first guesses",
-        "Bedroom, Living room and Kitchen from runs 1 and 2",
-        "throttle first → 3",
+        "Bedroom and Living room from runs 1 and 2",
+        "throttle first → 3.5",
     ] {
         assert!(html.contains(expected), "{expected}");
     }

@@ -63,7 +63,7 @@ pub struct Settings {
     /// How far apart rooms may settle against their targets and count as balanced, and
     /// how far the coldest may sit from its target before the curve should move, in K.
     pub tolerance: f64,
-    /// How many whole days at its end a run is read over: enough to show a room still
+    /// How many whole days a run is read over at least: enough to show a room still
     /// creeping a little each day.
     pub settled_days: usize,
     /// How much of a day a thermometer must cover for the day to count; less is data
@@ -92,8 +92,9 @@ pub enum Status {
     TooShort,
     /// Data is missing from the run, so it is not read: see [`RunResult::data_missing`].
     DataMissing,
-    /// Read over `days[from..]`, its last days, as many as a run is read over. How far the
-    /// rooms had come by then is [`Settled::settling`].
+    /// Read over `days[from..]`: its last days on which every room's daily means stayed
+    /// within [`WITHIN`], as many as a run is read over at least, or else that many of its
+    /// last. How far the rooms had come by then is [`Settled::settling`].
     Read { from: usize },
 }
 
@@ -198,8 +199,8 @@ impl RoomSettling {
 }
 
 /// How far apart a room's daily means may lie over the days a run is read over, in K, for
-/// it to have stayed within: and a room that moved less than this all told had nowhere to
-/// go.
+/// it to have stayed within - a run is read over its last days on which every room did - and
+/// a room that moved less than this all told had nowhere to go.
 pub const WITHIN: f64 = 0.4;
 
 /// The slowest a room is taken to settle: it closes at least this share of the way left
@@ -451,7 +452,9 @@ fn range(values: impl Iterator<Item = f64>) -> Option<f64> {
         .map(|(low, high)| high - low)
 }
 
-/// Which days a run is read over: its last `min_days`.
+/// Which days a run is read over: from the earliest day from which every room's daily
+/// means stay within [`WITHIN`] up to the run's last, over `min_days` days at least, or else
+/// its last `min_days` days.
 fn status(days: &[Day], min_days: usize) -> Status {
     if days.is_empty() {
         return Status::NotRecorded;
@@ -459,9 +462,19 @@ fn status(days: &[Day], min_days: usize) -> Status {
     if days.len() < min_days {
         return Status::TooShort;
     }
-    Status::Read {
-        from: days.len() - min_days,
-    }
+    let rooms = days[0].rooms.len();
+    let agree = |tail: &[Day]| {
+        (0..rooms).all(|room| {
+            range(tail.iter().filter_map(|day| day.rooms[room])).is_none_or(|width| {
+                // A hair over from rounding is still within.
+                width <= WITHIN + 1e-9
+            })
+        })
+    };
+    let from = (0..=days.len() - min_days)
+        .find(|from| agree(&days[*from..]))
+        .unwrap_or(days.len() - min_days);
+    Status::Read { from }
 }
 
 /// How far every room had come towards where it settles by `days[from..]`.
@@ -908,7 +921,7 @@ mod tests {
     };
 
     #[test]
-    fn a_run_is_read_over_its_last_days() {
+    fn a_run_is_read_over_its_last_days_that_agree() {
         // The living room warms over two days and settles; the bedroom is there from the
         // start.
         let outside = days("2025-01-06", &[0.0, -0.5, 0.2, 0.1, -0.2]);
@@ -1050,20 +1063,20 @@ mod tests {
             &outside,
             &[living, bedroom],
         )[0];
-        // Read over its last three days, however many before them agree.
-        assert_eq!(result.status, Status::Read { from: 4 });
+        // Read over its last four days, every room within 0.4 K over them.
+        assert_eq!(result.status, Status::Read { from: 3 });
         let settling = &result.settled.as_ref().unwrap().settling;
-        // Within 0.4 K over them, and its curve says how far it had come: read at
-        // 22.93 °C, 0.07 K short of the 23 °C it settles at, 96% of the 2 K it had to come.
+        // Within 0.4 K, and its curve says how far it had come: read at 22.88 °C, 0.12 K
+        // short of the 23 °C it settles at, 94% of the 2 K it had to come.
         let living = settling[0].unwrap();
         assert!(living.within());
         assert!(
-            (living.to_go - 0.072_916_7).abs() < 1e-6,
+            (living.to_go - 0.117_187_5).abs() < 1e-6,
             "{}",
             living.to_go
         );
         assert!(
-            (living.share - 0.963_541_7).abs() < 1e-6,
+            (living.share - 0.941_406_25).abs() < 1e-6,
             "{}",
             living.share
         );
@@ -1154,11 +1167,12 @@ mod tests {
         let whole = read(None);
         assert_eq!(whole.ends_early(), Some(date("2025-01-09")));
         assert_eq!(whole.status, Status::DataMissing);
-        // --to ends the reading on the 9th: still going, and read over its last three days.
+        // --to ends the reading on the 9th: still going, and read over all four days, which
+        // agree.
         let cut = read(Some(date("2025-01-09")));
         assert_eq!(cut.until, Some(date("2025-01-09")));
         assert!(cut.still_going() && !cut.data_missing());
-        assert_eq!(cut.status, Status::Read { from: 1 });
+        assert_eq!(cut.status, Status::Read { from: 0 });
     }
 
     #[test]

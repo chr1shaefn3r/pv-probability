@@ -598,7 +598,11 @@ fn metadata(
     ));
     metadata.push((
         "Read over".to_string(),
-        format!("the last {} days of every run", settings.settled_days),
+        format!(
+            "the last days within {} of every run, {} at least",
+            format_spread(WITHIN),
+            settings.settled_days
+        ),
     ));
     if outside.source == SourceKind::States {
         metadata.push((
