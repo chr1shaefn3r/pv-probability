@@ -56,7 +56,7 @@ exceptions.
 | **heating energy** | the energy that heats the rooms; **water heating** is counted apart | - |
 | **heat loss coefficient** | W/K the building loses, the slope of the line; written out, not "heat loss" | - |
 | **run** | one stretch of days of a hydronic balancing | - |
-| **settled** | how far a run's rooms had come towards where they settle, the slowest's share of the way: "85% settled"; a run **settled enough**, `--min-settled`, counts towards the Heizkurve and how the valves act; a run **settled outright**, every room's daily means within `--settled-within` over the days read, counts whatever its share, which it still gives: "Settled · 92%" | - |
+| **settled** | where a room came to rest over the days a run is read over; how far it had come towards where it **settles** is its share of the way, "86% of the way", and whether its daily means stayed **within 0.4 K** over those days is said beside it. A run has no share of its own: every run read counts | - |
 | **Heizkurve** | the boiler's heating curve, set by **Neigung**, **Niveau** and **Raumsoll** | heating curve |
 | **underfloor** | a room heated by **floor loops** rather than radiators | floor heating |
 | **setting** | where a valve or loop is set: a **presetting** for a valve, l/min for a loop; the insert is the part, not its setting | - |

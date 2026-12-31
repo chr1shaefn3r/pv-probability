@@ -93,7 +93,8 @@ last_day = 2025-01-30
 heizkurve = { neigung = 1.4, niveau = -4 }
 settings = { "Living room" = 4, Bedroom = 3.5 }
 comment = """
-Living room 5.5 to 4, bedroom 4.5 to 3.5, as run 2 suggested."""
+Living room 5.5 to 4 and bedroom 4.5 to 3.5, close to what run 2 suggested; the kitchen's
+loop left at 1.5 l/min."""
 
 [[run]]
 first_day = 2025-02-08

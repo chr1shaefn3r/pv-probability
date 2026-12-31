@@ -114,17 +114,11 @@ fn advise_run(
             .map(|room| room.map(|_| Next::Keep))
             .collect();
     }
-    // The room every other is read against: the reference of the first run settled enough,
-    // as the curve is read.
+    // The room every other is read against: the reference of the first run read, as the
+    // curve is read.
     let anchor = results
         .iter()
-        .find_map(|result| {
-            result
-                .settled
-                .as_ref()
-                .filter(|settled| settled.settling.enough)
-                .map(|settled| settled.reference)
-        })
+        .find_map(|result| result.settled.as_ref().map(|settled| settled.reference))
         .unwrap_or(settled.reference);
     settled
         .rooms
@@ -275,9 +269,8 @@ fn response(
         return (assumed, Basis::Guess);
     }
     let anchor_now = results[results.len() - 1].run.settings[anchor];
-    // Every run settled enough, not a mild one, with both rooms on record and the anchor set
-    // as it is now: the room's setting, and the log of its balance against the anchor's. A
-    // room still on its way has not moved as far as its valve will move it.
+    // Every run read, not a mild one, with both rooms on record and the anchor set as it is
+    // now: the room's setting, and the log of its balance against the anchor's.
     let points: Vec<(usize, Setting, f64)> = results
         .iter()
         .filter(|result| result.run.settings[anchor] == anchor_now)
@@ -285,7 +278,7 @@ fn response(
             let settled = result
                 .settled
                 .as_ref()
-                .filter(|settled| settled.settling.enough && settled.outside <= MILD)?;
+                .filter(|settled| settled.outside <= MILD)?;
             let setting = result.run.settings[room]?;
             let own = settled.rooms[room]?;
             let other = settled.rooms[anchor]?;
@@ -511,9 +504,7 @@ mod tests {
             |setting| settles_at(strong * truth.share(setting, valve), supply, 0.0, radiator);
         let settings = Settings {
             tolerance: 0.5,
-            settled_within: 0.4,
             settled_days: 3,
-            min_settled: 0.8,
             min_coverage: 0.9,
             until: None,
         };
@@ -565,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn a_run_short_of_settled_enough_does_not_tell_how_a_valve_acts() {
+    fn a_run_that_ended_still_moving_tells_how_a_valve_acts_all_the_same() {
         let valve = Valve::RaN15;
         let radiator = Heating::Radiator;
         let heizkurve = Heizkurve {
@@ -575,9 +566,7 @@ mod tests {
         };
         let settings = Settings {
             tolerance: 0.5,
-            settled_within: 0.4,
             settled_days: 3,
-            min_settled: 0.8,
             min_coverage: 0.9,
             until: None,
         };
@@ -625,13 +614,9 @@ mod tests {
         ];
         let results = analyse(&runs, &[radiator; 2], valve, &outside, &rooms, settings);
         let settled = results[1].settled.as_ref().unwrap();
-        assert!(!settled.settling.enough, "{}", settled.settling.share);
+        assert!(settled.settling[1].unwrap().share < 0.8);
         match &settled.next[1] {
-            Some(Next::Set(change)) => assert_eq!(
-                change.basis,
-                Basis::Guess,
-                "how far it moved is not yet how far it will"
-            ),
+            Some(Next::Set(change)) => assert_eq!(change.basis, Basis::Measured(vec![1, 2])),
             other => panic!("{other:?}"),
         }
     }

@@ -165,17 +165,28 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         &out,
         &[],
     ));
-    assert!(stdout.contains("5 runs, 4 settled"), "{stdout}");
+    assert!(stdout.contains("5 runs, 5 read"), "{stdout}");
 
     // Everything open on the curve as found: far too warm, the bedroom most of all, the
     // kitchen's floor too; the office the coldest radiator room, which the curve follows.
     // The valves' first settings are guesses that fall short.
+    // What a run says to do next, on the line below it; how far its rooms had come follows.
     let next = |run: &str| -> String {
         let mut lines = stdout.lines().skip_while(|line| !line.starts_with(run));
         lines.next();
         lines
             .next()
-            .filter(|line| line.starts_with("  "))
+            .filter(|line| line.starts_with("  ") && !line.starts_with("  how far"))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let come = |run: &str| -> String {
+        stdout
+            .lines()
+            .skip_while(|line| !line.starts_with(run))
+            .skip(1)
+            .take_while(|line| line.starts_with("  "))
+            .find(|line| line.starts_with("  how far the rooms had come: "))
             .unwrap_or_default()
             .to_string()
     };
@@ -186,8 +197,16 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     );
     let run = line(&stdout, "run 1 ");
     assert!(
-        run.contains("throttle Bedroom, Living room and Kitchen"),
+        run.contains(
+            ": read over 3 days at -0.5 °C outside - spread 2.2 K: throttle Bedroom, Living \
+             room and Kitchen"
+        ),
         "{run}"
+    );
+    assert_eq!(
+        come("run 1 "),
+        "  how far the rooms had come: Living room 98%, Kitchen 92%, Office 98%, Bedroom 99%, \
+         Bathroom 91% - every room within 0.4 K"
     );
     assert!(run.contains("Office coldest radiator room"), "{run}");
     assert!(run.contains("Niveau 0 to -4"), "{run}");
@@ -196,21 +215,18 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         run.contains("(Office needs 2.1 K more supply than Living room would)"),
         "{run}"
     );
-    // The curve lowered as it said: it fits. The kitchen's loop landed; the two radiators
-    // fell short, and how far they moved says how far to go.
+    // The curve lowered as it said: it fits. The two radiators fell short, and how far they
+    // moved says how far to go; the kitchen's floor, slowest to settle, still a little warm.
     let run = line(&stdout, "run 2 ");
-    assert!(run.contains("throttle Bedroom and Living room"), "{run}");
-    // Its rooms' daily means agreed: settled, and by how they were slowing most of the way.
     assert!(
-        run.contains(
-            "settled over 5 days at 0.1 °C outside (86% of the way: Kitchen +0.1 K to go)"
-        ),
+        run.contains("throttle Bedroom, Living room and Kitchen"),
         "{run}"
     );
     assert!(run.contains("the curve fits"), "{run}");
     assert_eq!(
         next("run 2 "),
-        "  set for the next run: Bedroom 4.5 to 3.5 and Living room 5.5 to 4"
+        "  set for the next run: Bedroom 4.5 to 3, Living room 5.5 to 4 and Kitchen 1.5 to 1.2 \
+         l/min"
     );
     // Those two throttled further: balanced.
     let run = line(&stdout, "run 3 ");
@@ -221,29 +237,25 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     // shifts with the weather, so the valves stay.
     let run = line(&stdout, "run 4 ");
     assert!(run.contains("Niveau -4 to -2"), "{run}");
-    assert!(
-        run.contains(
-            "settled over 4 days at 7.6 °C outside (88% of the way: Bathroom -0.2 K to go)"
-        ),
-        "{run}"
-    );
     assert_eq!(
         next("run 4 "),
         "  a mild run: set the valves by a run below 5 °C"
     );
-    // The runs together ask for a flatter curve, which the last run is on, still settling:
-    // read all the same, with how far it had come and what it says so far, which does not
-    // count towards the curve yet.
+    // The runs together ask for a flatter curve, which the last run is on, three days in:
+    // read like any other, the bedroom - its valve and target just turned down - still
+    // cooling, and the bathroom's floor a little.
     let run = line(&stdout, "run 5 ");
-    assert!(
-        run.contains("53% settled so far over 3 days at 3 °C outside (Bedroom -0.6 K to go)"),
-        "{run}"
-    );
+    assert!(run.contains("read over 3 days at 3 °C outside"), "{run}");
     assert!(run.contains("throttle Bedroom"), "{run}");
-    assert!(next("run 5 ").starts_with("  so far, set for the next run: Bedroom 2 to"));
+    assert!(next("run 5 ").starts_with("  set for the next run: Bedroom 2 to"));
+    assert_eq!(
+        come("run 5 "),
+        "  how far the rooms had come: Living room 100%, Kitchen 100%, Office 100%, Bedroom \
+         53%, Bathroom 27% - all within 0.4 K but Bedroom (1.2 K)"
+    );
     let curve = line(&stdout, "heizkurve: ");
     assert!(
-        curve.contains("runs 1, 2, 3 and 4") && curve.contains("Neigung 1.1, Niveau +2"),
+        curve.contains("runs 1, 2, 3, 4 and 5") && curve.contains("Neigung 1.1, Niveau +2"),
         "{curve}"
     );
     assert!(stdout.trim_end().ends_with("report.html"), "{stdout}");
@@ -252,18 +264,12 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     for expected in [
         "<svg class=\"deviation-chart\"",
         "<svg class=\"curve-chart\"",
-        "53% settled so far",
-        "By how it was slowing, <strong>Bedroom</strong> got within about 0.6 K of where it \
-         settles, still getting cooler: 53% of the way from 26 Feb.",
-        "But it was still getting cooler by itself, about 0.6 K to go",
-        "once Bedroom's mean over the days read is inside the corridor, about 1 Mar by how it \
-         was slowing",
-        "<svg class=\"settling-chart\"",
-        ">counts 1 Mar</text>",
-        ">Settled · 86%</span>",
-        ">Settled · 88%</span>",
-        "5 settled days, 86% of the way - by how it was slowing, Kitchen got within about \
-         0.1 K of where it settles",
+        "<h3>How far the rooms had come</h3>",
+        "<strong>Bedroom</strong> <span>53% of the way</span> · <span>-0.6 K to go</span> · <span \
+         class=\"strayed\">1.2 K apart, not within 0.4 K</span>",
+        "<strong>Bathroom</strong> <span>27% of the way</span> · <span>-0.3 K to go</span> · \
+         <span>within 0.4 K</span>",
+        "Read over</dt><dd>26 to 28 February 2025, its last three days",
         "A mild run",
         "Before every run",
         "Five days at least, better a week",
@@ -277,8 +283,8 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         "<strong>Bedroom</strong>: valve from N to <strong>4.5</strong> - about",
         "<strong>Kitchen</strong>: loop from 2.0 to <strong>1.5 l/min</strong>",
         "Bedroom, Living room and Kitchen are first guesses",
-        "Bedroom and Living room from runs 1 and 2",
-        "throttle first → 3.5",
+        "Bedroom, Living room and Kitchen from runs 1 and 2",
+        "throttle first → 3",
     ] {
         assert!(html.contains(expected), "{expected}");
     }
@@ -290,9 +296,10 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     assert_eq!(html.matches("<svg class=\"curve-chart\"").count(), 1);
     assert_eq!(
         html.matches("<svg class=\"settling-chart\"").count(),
-        1,
-        "only the run still settling has its chart"
+        25,
+        "every room of every run"
     );
+    assert!(!html.contains("class=\"chip"), "a run read needs no chip");
     assert_eq!(out_of_line(&stdout), [""; 0]);
     assert_eq!(out_of_line(&visible_text(&html)), [""; 0]);
     let example = std::fs::read_to_string(manifest("runs.example.toml")).unwrap();
@@ -307,20 +314,22 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
         &early,
         &["--to", "2025-01-09"],
     ));
-    assert!(stdout.contains("1 run, 0 settled"), "{stdout}");
-    // Three days into the first run, the floors still warming: read as far as it has come.
+    assert!(stdout.contains("1 run, 1 read"), "{stdout}");
+    // Four days into the first run, every room still warming: read like any other, with how
+    // far its rooms had come.
     let run = line(&stdout, "run 1 ");
-    assert!(run.contains("25% settled so far over 3 days"), "{run}");
-    assert!(run.contains("(Kitchen +3.1 K to go)"), "{run}");
+    assert!(run.contains("read over 3 days"), "{run}");
     assert!(run.contains("throttle Bedroom and Living room"), "{run}");
+    assert!(
+        stdout.contains("Kitchen 25%") && stdout.contains("- no room within 0.4 K"),
+        "{stdout}"
+    );
     assert!(
         stdout.contains("note: runs 2, 3, 4 and 5 lie outside --from and --to"),
         "{stdout}"
     );
     let html = std::fs::read_to_string(&early).unwrap();
-    assert!(html.contains("Keep the conditions and read again tomorrow"));
-    assert!(html.contains("No run has settled enough yet"));
-    assert!(html.contains("<th scope=\"col\">To go</th>"));
+    assert!(html.contains("<strong>Kitchen</strong> <span>25% of the way</span> · <span>+3.1 K"));
 
     // The office listed as undersupplied: the living room sets the curve, which comes down
     // further, and the office is named as short of its target.
