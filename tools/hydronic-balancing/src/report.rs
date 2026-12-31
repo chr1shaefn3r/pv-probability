@@ -308,7 +308,10 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
             let settling = &settled.settling;
             let share = settled_percent(settling.share);
             match (settling.share >= 1.0, settling.enough, still_going) {
-                (true, _, _) => ("Settled".to_string(), "settled"),
+                (true, _, _) => (
+                    format!("Settled · {}", settled_percent(settling.curve_share)),
+                    "settled",
+                ),
                 (false, true, _) => (format!("{share} settled"), "settled"),
                 (false, false, true) => (format!("{share} settled so far"), "settling"),
                 (false, false, false) => (format!("Only {share} settled"), "settling"),
@@ -372,7 +375,12 @@ fn run_section(result: &RunResult, options: &ReportOptions, together: bool) -> S
         let last = result.days[result.days.len() - 1].date;
         facts.push((
             "Read over".to_string(),
-            format!("{}: {}", date_range(first, Some(last)), days_read(settled)),
+            format!(
+                "{}: {}{}",
+                date_range(first, Some(last)),
+                days_read(settled),
+                curve_slowest(settled, &rooms, options.settings)
+            ),
         ));
     }
     if run.settings.iter().any(Option::is_some) {
@@ -1124,8 +1132,37 @@ fn settled_percent(share: f64) -> String {
     format!("{:.0}%", (share * 100.0).floor())
 }
 
-/// `5 settled days`, `3 days, 85% settled`: the days a run is read over, and how settled
-/// they are.
+/// For a run settled outright, how far its slowest room had come by its curve, and that it
+/// counts all the same where that is short of what counts a run still settling.
+fn curve_slowest(settled: &Settled, rooms: &[Label<'_>], settings: Settings) -> String {
+    let settling = &settled.settling;
+    if settling.share < 1.0 {
+        return String::new();
+    }
+    let Some((room, slowest)) = settling
+        .curve_slowest
+        .and_then(|room| Some((room, settling.rooms[room]?)))
+    else {
+        return String::new();
+    };
+    format!(
+        " - by how it was slowing, {} got within about {} of where it settles{}",
+        rooms[room].name,
+        format_spread(slowest.curve_to_go.abs()),
+        if settling.curve_share < settings.min_settled - 1e-9 {
+            format!(
+                "; its daily means within {}, the run counts all the same",
+                format_spread(settings.settled_within)
+            )
+        } else {
+            String::new()
+        }
+    )
+}
+
+/// `5 settled days, 92% of the way`, `3 days, 85% settled`: the days a run is read over,
+/// and how settled they are - for a run settled outright, how far its rooms had come by
+/// their curves.
 fn days_read(settled: &Settled) -> String {
     let days = format!(
         "{} {}day{}",
@@ -1138,7 +1175,10 @@ fn days_read(settled: &Settled) -> String {
         if settled.days == 1 { "" } else { "s" }
     );
     if settled.settling.share >= 1.0 {
-        days
+        format!(
+            "{days}, {} of the way",
+            settled_percent(settled.settling.curve_share)
+        )
     } else {
         format!(
             "{days}, {} settled",
@@ -2897,6 +2937,7 @@ const BALANCING_CSS: &str = "
 .panel caption { text-align: left; color: var(--ink-muted); padding-bottom: 0.4rem; font-size: 0.78rem; }
 .panel th, .panel td { padding: 0.2rem 0.5rem; text-align: right; white-space: nowrap; }
 .panel td.text { text-align: left; }
+.overview td:last-child { white-space: normal; min-width: 12rem; }
 .panel td.act { color: var(--ink); font-weight: 600; }
 .panel thead th { color: var(--ink-muted); font-weight: 500; border-bottom: 1px solid var(--border); }
 .panel thead th:first-child, .panel thead th.text { text-align: left; }
@@ -3049,6 +3090,96 @@ mod tests {
         assert!(
             svg.contains(">13 Jan</text>"),
             "the days to come on the axis: {svg}"
+        );
+    }
+
+    #[test]
+    fn a_run_settled_outright_says_how_far_its_slowest_room_had_come() {
+        use chrono::Datelike;
+        use ha_rooms::daily::DayMean;
+
+        use crate::analysis::analyse;
+        use crate::curve::DEFAULT_RAUMSOLL;
+        use crate::valves::Valve;
+
+        let date = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+        let days = |means: &[f64]| -> Vec<DayMean> {
+            date("2025-01-06")
+                .iter_days()
+                .zip(means)
+                .map(|(date, mean)| DayMean {
+                    day: date.num_days_from_ce(),
+                    mean: *mean,
+                    covered_seconds: 86_400.0,
+                    day_seconds: 86_400.0,
+                })
+                .collect()
+        };
+        let run = Run {
+            number: 1,
+            first_day: date("2025-01-06"),
+            last_day: Some(date("2025-01-12")),
+            heizkurve: Heizkurve {
+                neigung: 1.4,
+                niveau: 0.0,
+                raumsoll: DEFAULT_RAUMSOLL,
+            },
+            raumsoll_given: false,
+            targets: vec![21.0, 18.0],
+            undersupplied: Vec::new(),
+            settings: vec![None; 2],
+            changed: Vec::new(),
+            comment: String::new(),
+        };
+        // The living room halves the way left to 23 °C every day: within the band from the
+        // fourth day on, 94% of the way there by its curve.
+        let living = [21.0, 22.0, 22.5, 22.75, 22.875, 22.9375, 22.968_75];
+        let read = |min_settled: f64| {
+            let settings = Settings {
+                tolerance: 0.5,
+                settled_within: 0.4,
+                settled_days: 3,
+                min_settled,
+                min_coverage: 0.9,
+                until: None,
+            };
+            let results = analyse(
+                std::slice::from_ref(&run),
+                &[Heating::Radiator; 2],
+                Valve::RaN15,
+                &days(&[0.0; 7]),
+                &[days(&living), days(&[19.0; 7])],
+                settings,
+            );
+            let settled = results[0].settled.clone().unwrap();
+            let rooms = [
+                Label {
+                    name: "Living room",
+                    floor: "Ground floor",
+                    heating: Heating::Radiator,
+                },
+                Label {
+                    name: "Bedroom",
+                    floor: "First floor",
+                    heating: Heating::Radiator,
+                },
+            ];
+            format!(
+                "{}{}",
+                days_read(&settled),
+                curve_slowest(&settled, &rooms, settings)
+            )
+        };
+        assert_eq!(
+            read(0.8),
+            "4 settled days, 94% of the way - by how it was slowing, Living room got within \
+             about 0.1 K of where it settles"
+        );
+        // Short of what counts a run still settling, it counts all the same.
+        assert!(
+            read(0.95).ends_with("; its daily means within 0.4 K, the run counts all the same"),
+            "{}",
+            read(0.95)
         );
     }
 

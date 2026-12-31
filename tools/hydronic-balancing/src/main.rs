@@ -490,11 +490,26 @@ fn run_line(result: &RunResult, rooms: &[&str], settings: Settings) -> String {
         (false, false, true) => format!("{share} settled so far"),
         (false, false, false) => format!("only {share} settled"),
     };
-    let to_go = settling
-        .slowest
-        .and_then(|room| Some((room, settling.rooms[room]?)))
-        .map(|(room, slowest)| format!(" ({} {} to go)", rooms[room], format_kelvin(slowest.to_go)))
-        .unwrap_or_default();
+    let to_go = match settling.slowest {
+        Some(room) => settling.rooms[room]
+            .map(|slowest| format!(" ({} {} to go)", rooms[room], format_kelvin(slowest.to_go)))
+            .unwrap_or_default(),
+        // Settled outright: how far its rooms had come by their curves all the same.
+        None => {
+            let share = format!("{:.0}%", (settling.curve_share * 100.0).floor());
+            match settling
+                .curve_slowest
+                .and_then(|room| Some((room, settling.rooms[room]?)))
+            {
+                Some((room, slowest)) => format!(
+                    " ({share} of the way: {} {} to go)",
+                    rooms[room],
+                    format_kelvin(slowest.curve_to_go)
+                ),
+                None => format!(" ({share} of the way)"),
+            }
+        }
+    };
     format!(
         "{head}: {how} over {} days at {} outside{to_go} - spread {}: {spread}; {} {} at \
          {}{cost}: {curve}{next}",

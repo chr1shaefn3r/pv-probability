@@ -46,12 +46,12 @@ hydronic-balancing --db ha.db --outside-entity sensor.outdoor_temperature \
 
 ```
 wrote hydronic-balancing.html: 5 runs, 4 settled, 83 kB, 7.47ms
-run 1 (6 to 12 January 2025): settled over 3 days at -0.5 °C outside - spread 2.2 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +2.2 K (Office needs 2.1 K more supply than Living room would): Niveau 0 to -4
+run 1 (6 to 12 January 2025): settled over 3 days at -0.5 °C outside (91% of the way: Bathroom +0.2 K to go) - spread 2.2 K: throttle Bedroom, Living room and Kitchen; Office coldest radiator room against its target at +2.2 K (Office needs 2.1 K more supply than Living room would): Niveau 0 to -4
   set for the next run: Bedroom N to 4.5, Living room N to 5.5 and Kitchen 2.0 to 1.5 l/min
-run 2 (15 to 21 January 2025): settled over 5 days at 0.1 °C outside - spread 1.2 K: throttle Bedroom and Living room; Office coldest radiator room against its target at +0.1 K: the curve fits
+run 2 (15 to 21 January 2025): settled over 5 days at 0.1 °C outside (86% of the way: Kitchen +0.1 K to go) - spread 1.2 K: throttle Bedroom and Living room; Office coldest radiator room against its target at +0.1 K: the curve fits
   set for the next run: Bedroom 4.5 to 3.5 and Living room 5.5 to 4
-run 3 (24 to 30 January 2025): settled over 5 days at -0.5 °C outside - spread 0.6 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
-run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside - spread 1.4 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
+run 3 (24 to 30 January 2025): settled over 5 days at -0.5 °C outside (85% of the way: Kitchen +0.1 K to go) - spread 0.6 K: balanced; Office coldest radiator room against its target at +0.2 K: the curve fits
+run 4 (8 to 14 February 2025): settled over 4 days at 7.6 °C outside (88% of the way: Bathroom -0.2 K to go) - spread 1.4 K: throttle Bedroom and Kitchen; Living room coldest radiator room against its target at -1.0 K: Niveau -4 to -2
   a mild run: set the valves by a run below 5 °C
 run 5 (from 26 February 2025): 53% settled so far over 3 days at 3 °C outside (Bedroom -0.6 K to go) - spread 0.8 K: throttle Bedroom; Office coldest radiator room against its target at -0.1 K: the curve fits
   so far, set for the next run: Bedroom 2 to 1.5
@@ -279,6 +279,11 @@ but not to what, and assumes the reference room's valve stays fully open.
   that moved less than that all told, has settled. The run is as settled as its slowest
   room - "85% settled: Bedroom got within about 0.2 K of where it settles" - and the report
   says how far apart that room's means still lay over the days read.
+* **A run settled outright still says how far its rooms had come.** Their means stayed
+  within the 0.4 K, so the run counts whatever their curves say, but the curve each room
+  follows still gives the share of the way it had come - "Settled · 86%" - and the report
+  names the room furthest from where it settles. The demo's settled runs came 85 to 91% of
+  the way: a feel for what `--min-settled` asks of a run still settling.
 * **The verdicts come either way; a run counts once it is settled enough.** Every run read
   says what to throttle, where to set every valve and loop and what the curve should do,
   from where the rooms were - a run still settling as what it says so far. It counts

@@ -172,6 +172,12 @@ pub struct Settling {
     /// Whether the run is settled enough to count towards the Heizkurve and how the valves
     /// act: its share at least the `min_settled` of [`Settings`].
     pub enough: bool,
+    /// The slowest room's share of the way by its curve alone, rooms within the band
+    /// included: how far a run settled outright had come, for a feeling of what
+    /// `min_settled` asks. 1 when no room moved further than the band all told.
+    pub curve_share: f64,
+    /// The room that share is of, unless it is 1.
+    pub curve_slowest: Option<usize>,
 }
 
 /// How far one room had come towards where it settles.
@@ -190,6 +196,12 @@ pub struct RoomSettling {
     pub first: f64,
     /// The share of the way left it keeps every day: 0 for a room there the next day.
     pub ratio: f64,
+    /// How far its curve says it still had to go, in K, for a room within the band too:
+    /// [`to_go`](Self::to_go) for one that was not.
+    pub curve_to_go: f64,
+    /// The share of the way its curve says it had come, for a room within the band too:
+    /// [`share`](Self::share) for one that was not.
+    pub curve_share: f64,
 }
 
 impl RoomSettling {
@@ -203,6 +215,8 @@ impl RoomSettling {
             settles_at,
             first: settles_at,
             ratio: 0.0,
+            curve_to_go: 0.0,
+            curve_share: 1.0,
         }
     }
 
@@ -536,6 +550,16 @@ fn settling(days: &[Day], from: usize, settings: Settings) -> Settling {
     let share = slowest
         .and_then(|room| rooms[room])
         .map_or(1.0, |settling| settling.share);
+    let curve_slowest = rooms
+        .iter()
+        .enumerate()
+        .filter_map(|(room, settling)| Some((room, (*settling)?)))
+        .filter(|(_, settling)| settling.curve_share < 1.0)
+        .min_by(|left, right| left.1.curve_share.total_cmp(&right.1.curve_share))
+        .map(|(room, _)| room);
+    let curve_share = curve_slowest
+        .and_then(|room| rooms[room])
+        .map_or(1.0, |settling| settling.curve_share);
     Settling {
         rooms,
         share,
@@ -543,6 +567,8 @@ fn settling(days: &[Day], from: usize, settings: Settings) -> Settling {
         widest,
         // A hair under from rounding is still enough.
         enough: share >= settings.min_settled - 1e-9,
+        curve_share,
+        curve_slowest,
     }
 }
 
@@ -554,9 +580,6 @@ fn room_settling(means: &[f64], from: usize, band: f64) -> RoomSettling {
     // Its own mean over the days read: the figure it is read at.
     let reading = read.iter().sum::<f64>() / read.len() as f64;
     let settled = RoomSettling::settled(range, reading);
-    if range <= band + 1e-9 {
-        return settled;
-    }
     // The closest curve `settles + moves · ratio^day`, by least squares: for every ratio
     // tried, `settles` and `moves` are a straight line through the means against
     // `ratio^day`.
@@ -598,14 +621,27 @@ fn room_settling(means: &[f64], from: usize, band: f64) -> RoomSettling {
     }
     // The curve says where the room started and where it settles; its reading says how far
     // along it was.
-    let left = (reading - settles_at) / moves;
+    let to_go = settles_at - reading;
+    let share = (1.0 - (reading - settles_at) / moves).clamp(0.0, 1.0);
+    // Means that stayed within the band are settled whatever the curve says: the last
+    // tenths of a kelvin are as much the weather as the room. The curve's figures stay, to
+    // say how far it had come.
+    if range <= band + 1e-9 {
+        return RoomSettling {
+            curve_to_go: to_go,
+            curve_share: share,
+            ..settled
+        };
+    }
     RoomSettling {
         range,
-        to_go: settles_at - reading,
-        share: (1.0 - left).clamp(0.0, 1.0),
+        to_go,
+        share,
         settles_at,
         first: settles_at + moves,
         ratio,
+        curve_to_go: to_go,
+        curve_share: share,
     }
 }
 
@@ -1127,6 +1163,40 @@ mod tests {
     }
 
     #[test]
+    fn a_run_settled_outright_still_says_how_far_its_rooms_had_come() {
+        // The living room halves the way left to 23 °C every day: from the fourth day on its
+        // means stay within the band, but it still had a little to go.
+        let outside = days("2025-01-06", &[0.0; 7]);
+        let living = days(
+            "2025-01-06",
+            &[21.0, 22.0, 22.5, 22.75, 22.875, 22.9375, 22.968_75],
+        );
+        let bedroom = days("2025-01-06", &[19.0, 19.1, 19.0, 19.1, 19.0, 19.1, 19.0]);
+        let result = &radiators(
+            vec![run(1, "2025-01-06", Some("2025-01-12"), &[21.0, 18.0])],
+            &outside,
+            &[living, bedroom],
+        )[0];
+        assert_eq!(result.status, Status::Read { from: 3 });
+        let settling = &result.settled.as_ref().unwrap().settling;
+        // Within the band, it counts as settled all the way ...
+        assert_eq!(settling.share, 1.0);
+        assert!(settling.enough);
+        assert_eq!(settling.slowest, None);
+        let living = settling.rooms[0].unwrap();
+        assert_eq!((living.share, living.to_go), (1.0, 0.0));
+        // ... and its curve says how far it had come: read at 22.88 °C, 0.12 K short of the
+        // 23 °C it settles at, 94% of the 2 K it had to come.
+        assert!((living.curve_to_go - 0.117_187_5).abs() < 1e-6);
+        assert!((living.curve_share - 0.941_406_25).abs() < 1e-6);
+        assert!((settling.curve_share - 0.941_406_25).abs() < 1e-6);
+        assert_eq!(settling.curve_slowest, Some(0));
+        // The bedroom never moved further than the band: nowhere to go.
+        let bedroom = settling.rooms[1].unwrap();
+        assert_eq!((bedroom.curve_share, bedroom.curve_to_go), (1.0, 0.0));
+    }
+
+    #[test]
     fn a_short_or_unrecorded_run_says_so() {
         let outside = days("2025-01-06", &[0.0, 0.0]);
         let living = days("2025-01-06", &[21.0, 21.0]);
@@ -1383,6 +1453,8 @@ mod tests {
                     slowest: None,
                     widest: None,
                     enough: true,
+                    curve_share: 1.0,
+                    curve_slowest: None,
                 },
                 days: 2,
                 outside,

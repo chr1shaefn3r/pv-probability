@@ -26,7 +26,8 @@ says what the recorder really covered - how many days, how many outages, the wor
 - because every figure above it is conditional on the time that was actually recorded.
 `hydronic-balancing` reads a few chosen days instead, and refuses a run with any of them
 missing. A run still settling is read all the same, with how settled its rooms were - "85%
-settled" - and counts towards the Heizkurve once that is `--min-settled` (80%).
+settled" - and counts towards the Heizkurve once that is `--min-settled` (80%); a run settled
+outright says how far its rooms had come all the same - "Settled · 92%".
 
 `lastprofil` writes the profile itself as well, as the CSV file the calculator takes.
 

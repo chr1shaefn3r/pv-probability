@@ -200,6 +200,13 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     // fell short, and how far they moved says how far to go.
     let run = line(&stdout, "run 2 ");
     assert!(run.contains("throttle Bedroom and Living room"), "{run}");
+    // Its rooms' daily means agreed: settled, and by how they were slowing most of the way.
+    assert!(
+        run.contains(
+            "settled over 5 days at 0.1 °C outside (86% of the way: Kitchen +0.1 K to go)"
+        ),
+        "{run}"
+    );
     assert!(run.contains("the curve fits"), "{run}");
     assert_eq!(
         next("run 2 "),
@@ -214,6 +221,12 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
     // shifts with the weather, so the valves stay.
     let run = line(&stdout, "run 4 ");
     assert!(run.contains("Niveau -4 to -2"), "{run}");
+    assert!(
+        run.contains(
+            "settled over 4 days at 7.6 °C outside (88% of the way: Bathroom -0.2 K to go)"
+        ),
+        "{run}"
+    );
     assert_eq!(
         next("run 4 "),
         "  a mild run: set the valves by a run below 5 °C"
@@ -247,6 +260,10 @@ fn the_demo_balancing_reads_run_by_run_as_its_log_says() {
          was slowing",
         "<svg class=\"settling-chart\"",
         ">counts 1 Mar</text>",
+        ">Settled · 86%</span>",
+        ">Settled · 88%</span>",
+        "5 settled days, 86% of the way - by how it was slowing, Kitchen got within about \
+         0.1 K of where it settles",
         "A mild run",
         "Before every run",
         "Five days at least, better a week",
